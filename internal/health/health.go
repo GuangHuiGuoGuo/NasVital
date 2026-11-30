@@ -80,29 +80,61 @@ type ThermalInfo struct {
 }
 
 type DiskSMART struct {
-	Device                string  `json:"device"`
-	Model                 string  `json:"model,omitempty"`
-	Kind                  string  `json:"kind,omitempty"` // "NVMe SSD" | "SATA SSD" | "HDD" | "Disk"
-	CapacityBytes         int64   `json:"capacity_bytes,omitempty"`
-	RPM                   int     `json:"rpm,omitempty"`
-	TempC                 float64 `json:"temp_c,omitempty"`
-	PowerOnHours          int64   `json:"power_on_hours,omitempty"`
-	SMARTPassed           *bool   `json:"smart_passed,omitempty"`
-	HealthLevel           string  `json:"health_level"` // "ok" | "warn" | "crit" | "unknown"
-	HealthHeadline        string  `json:"health_headline,omitempty"`
-	ReallocatedSectorCt   int64   `json:"reallocated_sector_ct,omitempty"`
-	PendingSectorCt       int64   `json:"pending_sector_ct,omitempty"`
-	UncorrectableSectorCt int64   `json:"uncorrectable_sector_ct,omitempty"`
-	UsedPercent           *int    `json:"used_percent,omitempty"`
-	AvailableSpare        *int    `json:"available_spare,omitempty"`
-	MediaErrors           int64   `json:"media_errors,omitempty"`
-	CriticalWarning       int64   `json:"critical_warning,omitempty"`
-	TotalWrittenBytes     int64   `json:"total_written_bytes,omitempty"`
-	ReadBytesPerSec       float64 `json:"read_bytes_per_sec,omitempty"`
-	WriteBytesPerSec      float64 `json:"write_bytes_per_sec,omitempty"`
-	IOPS                  float64 `json:"iops,omitempty"`
-	Available             bool    `json:"available"`
-	Note                  string  `json:"note,omitempty"`
+	Device                string   `json:"device"`
+	Model                 string   `json:"model,omitempty"`
+	Kind                  string   `json:"kind,omitempty"` // "NVMe SSD" | "SATA SSD" | "HDD" | "Disk"
+	CapacityBytes         int64    `json:"capacity_bytes,omitempty"`
+	RPM                   int      `json:"rpm,omitempty"`
+	TempC                 float64  `json:"temp_c,omitempty"`
+	PowerOnHours          int64    `json:"power_on_hours,omitempty"`
+	SMARTPassed           *bool    `json:"smart_passed,omitempty"`
+	HealthLevel           string   `json:"health_level"` // "ok" | "warn" | "crit" | "unknown"
+	HealthHeadline        string   `json:"health_headline,omitempty"`
+	ReallocatedSectorCt   int64    `json:"reallocated_sector_ct,omitempty"`
+	PendingSectorCt       int64    `json:"pending_sector_ct,omitempty"`
+	UncorrectableSectorCt int64    `json:"uncorrectable_sector_ct,omitempty"`
+	UDMACRCErrorCt        int64    `json:"udma_crc_error_ct,omitempty"`
+	StartStopCount        int64    `json:"start_stop_count,omitempty"`
+	PowerCycleCount       int64    `json:"power_cycle_count,omitempty"`
+	LoadCycleCount        int64    `json:"load_cycle_count,omitempty"`
+	ReallocatedDelta7d    int64    `json:"reallocated_delta_7d,omitempty"`
+	PendingDelta7d        int64    `json:"pending_delta_7d,omitempty"`
+	UncorrectableDelta7d  int64    `json:"uncorrectable_delta_7d,omitempty"`
+	CRCDelta7d            int64    `json:"crc_delta_7d,omitempty"`
+	LoadCycleDelta7d      int64    `json:"load_cycle_delta_7d,omitempty"`
+	BaselineDays          int      `json:"baseline_days,omitempty"`
+	UsedPercent           *int     `json:"used_percent,omitempty"`
+	AvailableSpare        *int     `json:"available_spare,omitempty"`
+	MediaErrors           int64    `json:"media_errors,omitempty"`
+	CriticalWarning       int64    `json:"critical_warning,omitempty"`
+	TotalWrittenBytes     int64    `json:"total_written_bytes,omitempty"`
+	DailyWriteAvgBytes    float64  `json:"daily_write_avg_bytes,omitempty"`
+	TrackedDays           int      `json:"tracked_days,omitempty"`
+	EstRemainDays         *float64 `json:"est_remain_days,omitempty"`
+	EstTotalTBW           *float64 `json:"est_total_tbw,omitempty"`
+	LifespanSummary       string   `json:"lifespan_summary,omitempty"`
+	LifespanConfidence    string   `json:"lifespan_confidence,omitempty"` // "high" | "medium" | "low" | "n/a"
+	ReadBytesPerSec       float64  `json:"read_bytes_per_sec,omitempty"`
+	WriteBytesPerSec      float64  `json:"write_bytes_per_sec,omitempty"`
+	IOPS                  float64  `json:"iops,omitempty"`
+	Available             bool     `json:"available"`
+	Note                  string   `json:"note,omitempty"`
+}
+
+// ProbeOptions 控制物理盘 SMART 探测策略与告警阈值。
+type ProbeOptions struct {
+	RespectStandby bool
+	TempWarnHDD    float64
+	TempWarnNVMe   float64
+}
+
+// DefaultProbeOptions 返回默认探测选项。
+func DefaultProbeOptions() ProbeOptions {
+	return ProbeOptions{
+		RespectStandby: true,
+		TempWarnHDD:    52,
+		TempWarnNVMe:   65,
+	}
 }
 
 type SystemPoint struct {
@@ -160,6 +192,17 @@ func CollectWithRoots(sysRoot, procRoot string) SystemInfo {
 
 // Sample 执行一次采样；withSMART=true 时刷新物理盘 SMART，否则沿用上次缓存并刷新实时读写 I/O。
 func (s *Sampler) Sample(sysRoot, procRoot string, withSMART bool) SystemInfo {
+	return s.SampleWithOptions(sysRoot, procRoot, withSMART, DefaultProbeOptions())
+}
+
+// SampleWithOptions 支持自定义休眠避让与温度告警阈值的系统采样。
+func (s *Sampler) SampleWithOptions(sysRoot, procRoot string, withSMART bool, opts ProbeOptions) SystemInfo {
+	if opts.TempWarnHDD <= 0 {
+		opts.TempWarnHDD = 52
+	}
+	if opts.TempWarnNVMe <= 0 {
+		opts.TempWarnNVMe = 65
+	}
 	sysRoot = resolveSysRoot(sysRoot)
 	procRoot = resolveProcRoot(procRoot)
 
@@ -177,7 +220,7 @@ func (s *Sampler) Sample(sysRoot, procRoot string, withSMART bool) SystemInfo {
 	s.mu.Unlock()
 
 	if needSMART {
-		cached = collectSMART(sysRoot)
+		cached = collectSMARTWithOptions(sysRoot, opts)
 		s.mu.Lock()
 		s.cachedSMART = cached
 		s.lastSMARTAt = now
@@ -273,10 +316,16 @@ func (s *Sampler) sampleCPU(procRoot string) CPUInfo {
 		return info
 	}
 	dTot := float64(tot2 - tot1)
-	dIdle := float64((cur.idle + cur.iowait) - (prev.idle + prev.iowait))
-	dUser := float64((cur.user + cur.nice) - (prev.user + prev.nice))
-	dSys := float64((cur.system + cur.irq + cur.softirq + cur.steal) - (prev.system + prev.irq + prev.softirq + prev.steal))
-	dIOWait := float64(cur.iowait - prev.iowait)
+	sub := func(a, b uint64) float64 {
+		if a <= b {
+			return 0
+		}
+		return float64(a - b)
+	}
+	dIdle := sub(cur.idle+cur.iowait, prev.idle+prev.iowait)
+	dUser := sub(cur.user+cur.nice, prev.user+prev.nice)
+	dSys := sub(cur.system+cur.irq+cur.softirq+cur.steal, prev.system+prev.irq+prev.softirq+prev.steal)
+	dIOWait := sub(cur.iowait, prev.iowait)
 
 	info.UsagePercent = clampPct((1 - dIdle/dTot) * 100)
 	info.UserPercent = clampPct(dUser / dTot * 100)
@@ -751,6 +800,10 @@ func discoverPhysicalDisks(sysRoot string) []diskDesc {
 }
 
 func collectSMART(sysRoot string) []DiskSMART {
+	return collectSMARTWithOptions(sysRoot, DefaultProbeOptions())
+}
+
+func collectSMARTWithOptions(sysRoot string, opts ProbeOptions) []DiskSMART {
 	descs := discoverPhysicalDisks(sysRoot)
 	if len(descs) == 0 {
 		return nil
@@ -772,15 +825,15 @@ func collectSMART(sysRoot string) []DiskSMART {
 			out = append(out, base)
 			continue
 		}
-		out = append(out, probeSMART(binPath, base))
+		out = append(out, probeSMART(binPath, base, opts))
 	}
 	return out
 }
 
-func probeSMART(binPath string, base DiskSMART) DiskSMART {
-	// 机械/SATA 盘启用 -n standby 避免唤醒休眠盘体；NVMe 无旋转盘片直接探测。
+func probeSMART(binPath string, base DiskSMART, opts ProbeOptions) DiskSMART {
+	// 机械/SATA 盘默认启用 -n standby 避免唤醒休眠盘体；NVMe 无旋转盘片直接探测。
 	args := []string{"-a", "-j", base.Device}
-	if !strings.HasPrefix(filepath.Base(base.Device), "nvme") {
+	if opts.RespectStandby && !strings.HasPrefix(filepath.Base(base.Device), "nvme") {
 		args = []string{"-n", "standby", "-a", "-j", base.Device}
 	}
 	cmd := exec.Command(binPath, args...)
@@ -795,7 +848,7 @@ func probeSMART(binPath string, base DiskSMART) DiskSMART {
 		}
 	}
 
-	parsed, perr := ParseSmartJSON(base, outBytes)
+	parsed, perr := ParseSmartJSONWithOptions(base, outBytes, opts)
 	if perr != nil {
 		base.Available = false
 		base.HealthHeadline = "解析 SMART 失败"
@@ -807,6 +860,11 @@ func probeSMART(binPath string, base DiskSMART) DiskSMART {
 
 // ParseSmartJSON 从 smartctl -a -j 输出抽取 HDD / SATA SSD / NVMe 核心健康属性。
 func ParseSmartJSON(base DiskSMART, rawJSON []byte) (DiskSMART, error) {
+	return ParseSmartJSONWithOptions(base, rawJSON, DefaultProbeOptions())
+}
+
+// ParseSmartJSONWithOptions 允许指定温度告警阈值解析 smartctl -a -j。
+func ParseSmartJSONWithOptions(base DiskSMART, rawJSON []byte, opts ProbeOptions) (DiskSMART, error) {
 	var payload struct {
 		ExitStatus int `json:"exit_status"`
 		Smartctl   struct {
@@ -921,19 +979,32 @@ func ParseSmartJSON(base DiskSMART, rawJSON []byte) (DiskSMART, error) {
 
 	var wearRemain *int
 	for _, attr := range payload.AtaSmartAttributes.Table {
-		switch attr.Name {
-		case "Reallocated_Sector_Ct":
+		switch {
+		case attr.Name == "Start_Stop_Count" || attr.ID == 4:
+			d.StartStopCount = attr.Raw.Value
+		case attr.Name == "Reallocated_Sector_Ct" || attr.ID == 5:
 			d.ReallocatedSectorCt = attr.Raw.Value
-		case "Current_Pending_Sector":
+		case attr.Name == "Power_Cycle_Count" || attr.ID == 12:
+			d.PowerCycleCount = attr.Raw.Value
+		case attr.Name == "Load_Cycle_Count" || attr.ID == 193:
+			d.LoadCycleCount = attr.Raw.Value
+		case attr.Name == "Current_Pending_Sector" || attr.ID == 197:
 			d.PendingSectorCt = attr.Raw.Value
-		case "Offline_Uncorrectable":
+		case attr.Name == "Offline_Uncorrectable" || attr.ID == 198:
 			d.UncorrectableSectorCt = attr.Raw.Value
-		case "Media_Wearout_Indicator", "Wear_Leveling_Count", "Percent_Lifetime_Remain", "SSD_Life_Left":
+		case attr.Name == "UDMA_CRC_Error_Count" || attr.ID == 199:
+			d.UDMACRCErrorCt = attr.Raw.Value
+		case attr.Name == "Media_Wearout_Indicator" || attr.Name == "Wear_Leveling_Count" || attr.Name == "Percent_Lifetime_Remain" || attr.Name == "SSD_Life_Left" ||
+			attr.ID == 177 || attr.ID == 202 || attr.ID == 231 || attr.ID == 233:
 			if attr.Value >= 0 && attr.Value <= 100 && d.Kind != "HDD" {
 				rem := attr.Value
+				if attr.ID == 202 && attr.Raw.Value > 0 && attr.Raw.Value <= 100 && attr.Value == 100 {
+					// 部分 Crucial/Micron SATA SSD 的 ID 202 raw 为已用百分比
+					rem = 100 - int(attr.Raw.Value)
+				}
 				wearRemain = &rem
 			}
-		case "Total_LBAs_Written":
+		case attr.Name == "Total_LBAs_Written" || attr.ID == 241:
 			if attr.Raw.Value > 0 && d.TotalWrittenBytes == 0 {
 				d.TotalWrittenBytes = attr.Raw.Value * 512
 			}
@@ -947,11 +1018,162 @@ func ParseSmartJSON(base DiskSMART, rawJSON []byte) (DiskSMART, error) {
 		d.UsedPercent = &used
 	}
 
-	d.HealthLevel, d.HealthHeadline = evaluateDiskHealth(d)
+	EnrichDiskAssessment(&d, opts)
 	return d, nil
 }
 
-func evaluateDiskHealth(d DiskSMART) (level, headline string) {
+// EnrichDiskAssessment 结合最新 SMART 指标、7 天增量和长期日均写入，统一计算健康评级与分介质寿命评估。
+func EnrichDiskAssessment(d *DiskSMART, opts ProbeOptions) {
+	if opts.TempWarnHDD <= 0 {
+		opts.TempWarnHDD = 52
+	}
+	if opts.TempWarnNVMe <= 0 {
+		opts.TempWarnNVMe = 65
+	}
+	d.HealthLevel, d.HealthHeadline = evaluateDiskHealth(*d, opts)
+	computeDiskLifespan(d)
+}
+
+func computeDiskLifespan(d *DiskSMART) {
+	if !d.Available {
+		d.LifespanConfidence = "n/a"
+		return
+	}
+
+	// 1. NVMe SSD / SATA SSD：支持剩余寿命时长预估（按实测磨损率与日均写入量交叉校准）
+	if d.Kind == "NVMe SSD" || d.Kind == "SATA SSD" {
+		if d.UsedPercent == nil {
+			d.LifespanSummary = "未上报剩余寿命百分比，请关注温度与读写状态"
+			d.LifespanConfidence = "low"
+			return
+		}
+		used := *d.UsedPercent
+		if used >= 100 {
+			z := 0.0
+			d.EstRemainDays = &z
+			d.LifespanSummary = "已用寿命达 100% · 建议尽快备份更换"
+			d.LifespanConfidence = "high"
+			return
+		}
+		if used < 2 {
+			d.LifespanSummary = "损耗极低（已用不足 2%）· 寿命余量充沛"
+			d.LifespanConfidence = "low"
+			return
+		}
+
+		remainPct := float64(100 - used)
+		var estFromHistory, estFromDaily float64
+		if d.PowerOnHours >= 24 {
+			daysUsed := float64(d.PowerOnHours) / 24.0
+			estFromHistory = daysUsed * (remainPct / float64(used))
+		}
+		if d.TotalWrittenBytes > 0 {
+			impliedTotal := float64(d.TotalWrittenBytes) / (float64(used) / 100.0)
+			tbw := roundTo(impliedTotal/1e12, 1)
+			d.EstTotalTBW = &tbw
+			remainBytes := impliedTotal - float64(d.TotalWrittenBytes)
+			if remainBytes > 0 && d.DailyWriteAvgBytes > 1024 && d.TrackedDays >= 3 {
+				estFromDaily = remainBytes / d.DailyWriteAvgBytes
+			}
+		}
+
+		var chosen float64
+		var basis string
+		switch {
+		case estFromDaily > 0 && estFromHistory > 0:
+			// 近期长期日均与全周期历史损耗加权，既稳重又反映近期业务变化
+			chosen = estFromDaily*0.6 + estFromHistory*0.4
+			basis = "结合近期日均写入与历史损耗率"
+		case estFromHistory > 0:
+			chosen = estFromHistory
+			basis = "按历史通电损耗速度推算"
+		case estFromDaily > 0:
+			chosen = estFromDaily
+			basis = "按近期日均写入与推算 TBW"
+		}
+
+		if chosen > 0 {
+			c := roundTo(chosen, 1)
+			d.EstRemainDays = &c
+			if used >= 5 || d.TrackedDays >= 7 {
+				d.LifespanConfidence = "high"
+			} else {
+				d.LifespanConfidence = "medium"
+			}
+			d.LifespanSummary = fmt.Sprintf("%s：预计还可服役 %s", basis, formatDaysCN(chosen))
+		} else {
+			d.LifespanSummary = fmt.Sprintf("已用 %d%%，等待更多通电或写入记录以推算时长", used)
+			d.LifespanConfidence = "low"
+		}
+		return
+	}
+
+	// 2. 机械硬盘（HDD）：不硬算“还剩几年”，改给服役龄段 + 磁头启停/坏道趋势评估
+	d.EstRemainDays = nil
+	d.LifespanConfidence = "n/a"
+	ageStage := "服役龄未知"
+	if d.PowerOnHours > 0 {
+		years := float64(d.PowerOnHours) / (24.0 * 365.25)
+		ageStr := formatHoursAsAge(d.PowerOnHours)
+		switch {
+		case years < 1:
+			ageStage = "已服役 " + ageStr + " · 新盘期"
+		case years < 3:
+			ageStage = "已服役 " + ageStr + " · 黄金服役期"
+		case years < 5:
+			ageStage = "已服役 " + ageStr + " · 壮年期"
+		default:
+			ageStage = "已服役 " + ageStr + " · 高龄关注期，建议多副本备份"
+		}
+	}
+	extra := ""
+	if d.BaselineDays >= 3 && d.LoadCycleDelta7d > 0 {
+		perDay := float64(d.LoadCycleDelta7d) / float64(d.BaselineDays)
+		if perDay >= 100 {
+			extra = fmt.Sprintf(" · 磁头日均加载 %.0f 次偏频，建议放宽休眠时间", perDay)
+		}
+	} else if d.LoadCycleCount >= 300000 {
+		extra = fmt.Sprintf(" · 累计磁头加载 %d 次偏高", d.LoadCycleCount)
+	}
+	d.LifespanSummary = ageStage + extra
+}
+
+func formatDaysCN(days float64) string {
+	if days <= 0 {
+		return "0 天"
+	}
+	if days < 45 {
+		return fmt.Sprintf("约 %.0f 天", days)
+	}
+	if days < 365 {
+		return fmt.Sprintf("约 %.1f 个月", days/30.4375)
+	}
+	if days <= 36500 {
+		return fmt.Sprintf("约 %.1f 年", days/365.25)
+	}
+	return "> 100 年"
+}
+
+func formatHoursAsAge(hours int64) string {
+	if hours <= 0 {
+		return "0 小时"
+	}
+	days := hours / 24
+	if days < 30 {
+		return fmt.Sprintf("%d 天", days)
+	}
+	years := days / 365
+	months := (days % 365) / 30
+	if years == 0 {
+		return fmt.Sprintf("%d 个月", months)
+	}
+	if months == 0 {
+		return fmt.Sprintf("%d 年", years)
+	}
+	return fmt.Sprintf("%d 年 %d 个月", years, months)
+}
+
+func evaluateDiskHealth(d DiskSMART, opts ProbeOptions) (level, headline string) {
 	if !d.Available {
 		return "unknown", d.HealthHeadline
 	}
@@ -962,7 +1184,14 @@ func evaluateDiskHealth(d DiskSMART) (level, headline string) {
 		return "crit", fmt.Sprintf("NVMe 发现严重警告或媒体错误（错误 %d）", d.MediaErrors)
 	}
 	if d.UncorrectableSectorCt > 0 {
-		return "crit", fmt.Sprintf("存在不可纠正坏道（C6 = %d）· 高危", d.UncorrectableSectorCt)
+		if d.UncorrectableDelta7d > 0 {
+			return "crit", fmt.Sprintf("近 7 天新增无法修复坏道（C6 = %d，+%d）· 立即备份", d.UncorrectableSectorCt, d.UncorrectableDelta7d)
+		}
+		return "crit", fmt.Sprintf("存在无法修复坏道（C6 = %d）· 高危", d.UncorrectableSectorCt)
+	}
+	newBad := d.ReallocatedDelta7d + d.PendingDelta7d
+	if newBad >= 3 {
+		return "crit", fmt.Sprintf("近 7 天坏扇区持续增长（+%d）· 强烈建议立即备份换盘", newBad)
 	}
 	if d.UsedPercent != nil && *d.UsedPercent >= 95 {
 		return "crit", fmt.Sprintf("SSD 已用寿命达 %d%% · 接近耗尽", *d.UsedPercent)
@@ -970,17 +1199,26 @@ func evaluateDiskHealth(d DiskSMART) (level, headline string) {
 	if d.AvailableSpare != nil && *d.AvailableSpare <= 10 {
 		return "crit", fmt.Sprintf("备用闪存块仅余 %d%% · 高危", *d.AvailableSpare)
 	}
-	tempCrit := 62.0
-	tempWarn := 52.0
+	tempWarn := opts.TempWarnHDD
+	if tempWarn <= 0 {
+		tempWarn = 52
+	}
+	tempCrit := tempWarn + 10
 	if d.Kind == "NVMe SSD" {
-		tempCrit = 75.0
-		tempWarn = 65.0
+		tempWarn = opts.TempWarnNVMe
+		if tempWarn <= 0 {
+			tempWarn = 65
+		}
+		tempCrit = tempWarn + 10
 	}
 	if d.TempC >= tempCrit {
 		return "crit", fmt.Sprintf("硬盘温度过高（%.0f °C）· 检查散热风道", d.TempC)
 	}
+	if newBad > 0 {
+		return "warn", fmt.Sprintf("近 7 天出现新增坏扇区（+%d）· 建议尽快备份观察", newBad)
+	}
 	if d.ReallocatedSectorCt > 0 || d.PendingSectorCt > 0 {
-		return "warn", fmt.Sprintf("发现坏道预警（重映射 %d · 待映射 %d）", d.ReallocatedSectorCt, d.PendingSectorCt)
+		return "warn", fmt.Sprintf("发现坏扇区记录（已替换 %d · 待检测 %d）", d.ReallocatedSectorCt, d.PendingSectorCt)
 	}
 	if d.UsedPercent != nil && *d.UsedPercent >= 80 {
 		return "warn", fmt.Sprintf("SSD 已用寿命 %d%% · 建议开始留意备份", *d.UsedPercent)
@@ -990,6 +1228,9 @@ func evaluateDiskHealth(d DiskSMART) (level, headline string) {
 	}
 	if d.TempC >= tempWarn {
 		return "warn", fmt.Sprintf("硬盘温度偏高（%.0f °C）", d.TempC)
+	}
+	if d.CRCDelta7d > 0 {
+		return "warn", fmt.Sprintf("近 7 天接口校验错误增加（C7 +%d）· 检查硬盘背板或线缆", d.CRCDelta7d)
 	}
 	return "ok", "SMART 健康状态良好"
 }
@@ -1105,71 +1346,95 @@ func DemoSystemInfo() SystemInfo {
 			},
 		},
 		Disks: []DiskSMART{
+			func() DiskSMART {
+				d := DiskSMART{
+					Device:             "/dev/nvme0n1",
+					Model:              "DEMO-NVME-512G",
+					Kind:               "NVMe SSD",
+					CapacityBytes:      512110190592,
+					TempC:              46,
+					PowerOnHours:       5420,
+					SMARTPassed:        boolPtr(true),
+					UsedPercent:        intPtr(18),
+					AvailableSpare:     intPtr(100),
+					TotalWrittenBytes:  28400 * 1000 * 1000 * 1000,
+					DailyWriteAvgBytes: 36 * 1000 * 1000 * 1000,
+					TrackedDays:        30,
+					ReadBytesPerSec:    1240 * 1024,
+					WriteBytesPerSec:   340 * 1024,
+					IOPS:               64.5,
+					Available:          true,
+				}
+				EnrichDiskAssessment(&d, DefaultProbeOptions())
+				return d
+			}(),
+			func() DiskSMART {
+				d := DiskSMART{
+					Device:             "/dev/sda",
+					Model:              "DEMO-IRONWOLF-4T",
+					Kind:               "HDD",
+					CapacityBytes:      4000787030016,
+					RPM:                7200,
+					TempC:              38,
+					PowerOnHours:       8760,
+					StartStopCount:     412,
+					PowerCycleCount:    86,
+					LoadCycleCount:     1840,
+					LoadCycleDelta7d:   14,
+					BaselineDays:       7,
+					SMARTPassed:        boolPtr(true),
+					TotalWrittenBytes:  14200 * 1000 * 1000 * 1000,
+					DailyWriteAvgBytes: 42 * 1000 * 1000 * 1000,
+					TrackedDays:        30,
+					ReadBytesPerSec:    4820 * 1024,
+					WriteBytesPerSec:   2150 * 1024,
+					IOPS:               48.2,
+					Available:          true,
+				}
+				EnrichDiskAssessment(&d, DefaultProbeOptions())
+				return d
+			}(),
+			func() DiskSMART {
+				d := DiskSMART{
+					Device:              "/dev/sdb",
+					Model:               "DEMO-REDPLUS-4T",
+					Kind:                "HDD",
+					CapacityBytes:       4000787030016,
+					RPM:                 5400,
+					TempC:               43,
+					PowerOnHours:        31240,
+					StartStopCount:      2180,
+					PowerCycleCount:     214,
+					LoadCycleCount:      48200,
+					LoadCycleDelta7d:    920,
+					ReallocatedSectorCt: 2,
+					PendingSectorCt:     1,
+					ReallocatedDelta7d:  1,
+					BaselineDays:        7,
+					SMARTPassed:         boolPtr(true),
+					DailyWriteAvgBytes:  18 * 1000 * 1000 * 1000,
+					TrackedDays:         30,
+					ReadBytesPerSec:     920 * 1024,
+					WriteBytesPerSec:    610 * 1024,
+					IOPS:                14.8,
+					Available:           true,
+				}
+				EnrichDiskAssessment(&d, DefaultProbeOptions())
+				return d
+			}(),
 			{
-				Device:            "/dev/nvme0n1",
-				Model:             "DEMO-NVME-512G",
-				Kind:              "NVMe SSD",
-				CapacityBytes:     512110190592,
-				TempC:             46,
-				PowerOnHours:      5420,
-				SMARTPassed:       boolPtr(true),
-				HealthLevel:       "ok",
-				HealthHeadline:    "SMART 健康状态良好",
-				UsedPercent:       intPtr(18),
-				AvailableSpare:    intPtr(100),
-				TotalWrittenBytes: 28400 * 1000 * 1000 * 1000,
-				ReadBytesPerSec:   1240 * 1024,
-				WriteBytesPerSec:  340 * 1024,
-				IOPS:              64.5,
-				Available:         true,
-			},
-			{
-				Device:            "/dev/sda",
-				Model:             "DEMO-IRONWOLF-4T",
-				Kind:              "HDD",
-				CapacityBytes:     4000787030016,
-				RPM:               7200,
-				TempC:             38,
-				PowerOnHours:      8760,
-				SMARTPassed:       boolPtr(true),
-				HealthLevel:       "ok",
-				HealthHeadline:    "SMART 健康状态良好",
-				TotalWrittenBytes: 14200 * 1000 * 1000 * 1000,
-				ReadBytesPerSec:   4820 * 1024,
-				WriteBytesPerSec:  2150 * 1024,
-				IOPS:              48.2,
-				Available:         true,
-			},
-			{
-				Device:              "/dev/sdb",
-				Model:               "DEMO-REDPLUS-4T",
-				Kind:                "HDD",
-				CapacityBytes:       4000787030016,
-				RPM:                 5400,
-				TempC:               43,
-				PowerOnHours:        21340,
-				SMARTPassed:         boolPtr(true),
-				HealthLevel:         "warn",
-				HealthHeadline:      "发现坏道预警（重映射 2 · 待映射 1）",
-				ReallocatedSectorCt: 2,
-				PendingSectorCt:     1,
-				ReadBytesPerSec:     920 * 1024,
-				WriteBytesPerSec:    610 * 1024,
-				IOPS:                14.8,
-				Available:           true,
-			},
-			{
-				Device:           "/dev/sdc",
-				Model:            "DEMO-ARCHIVE-8T",
-				Kind:             "HDD",
-				CapacityBytes:    8001563222016,
-				HealthLevel:      "unknown",
-				HealthHeadline:   "仅基础信息（SMART 未授权）",
-				ReadBytesPerSec:  120 * 1024,
-				WriteBytesPerSec: 45 * 1024,
-				IOPS:             2.4,
-				Available:        false,
-				Note:             "演示场景：模拟无 privileged 权限时仍可读取容量与实时读写速率",
+				Device:             "/dev/sdc",
+				Model:              "DEMO-ARCHIVE-8T",
+				Kind:               "HDD",
+				CapacityBytes:      8001563222016,
+				HealthLevel:        "unknown",
+				HealthHeadline:     "仅基础信息（SMART 未授权）",
+				LifespanConfidence: "n/a",
+				ReadBytesPerSec:    120 * 1024,
+				WriteBytesPerSec:   45 * 1024,
+				IOPS:               2.4,
+				Available:          false,
+				Note:               "演示场景：模拟无 privileged 权限时仍可读取容量与实时读写速率",
 			},
 		},
 	}

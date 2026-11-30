@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"io/fs"
@@ -10,15 +11,18 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"emmcguard/internal/diskstats"
 	"emmcguard/internal/emmc"
 	"emmcguard/internal/health"
+	"emmcguard/internal/iotop"
 	"emmcguard/internal/store"
 )
 
@@ -38,12 +42,15 @@ type Config struct {
 
 // Server 持有运行时状态：最近一次扫描结果的缓存，以及历史存储。
 type Server struct {
-	cfg     Config
-	hist    *store.History
-	mu      sync.RWMutex
-	last    []emmc.Device
-	lastErr string
-	lastAt  time.Time
+	cfg        Config
+	hist       *store.History
+	dailyIO    *store.DailyIOStore
+	smartDaily *store.DiskSmartStore
+	settings   *store.SettingsStore
+	mu         sync.RWMutex
+	last       []emmc.Device
+	lastErr    string
+	lastAt     time.Time
 
 	// 实时写入统计（独立于上面的寿命寄存器扫描，采样频率更高）。
 	ioMu      sync.Mutex
@@ -52,11 +59,20 @@ type Server struct {
 	ioSeries  map[string][]ioPoint  // 设备名 -> 最近若干个采样点（用于画速率/IOPS 折线图）
 	ioCum     map[string][]cumPoint // 设备名 -> 最近 24 小时的累计写入字节数快照（用于算 24h 总写入量/DWPD）
 
-	sysSampler   *health.Sampler
-	sysMu        sync.RWMutex
-	sysLast      health.SystemInfo
-	sysSeries    []health.SystemPoint
-	lastSMARTAt  time.Time
+	iotopSampler *iotop.Sampler
+
+	sysSampler  *health.Sampler
+	sysMu       sync.RWMutex
+	sysLast     health.SystemInfo
+	sysSeries   []health.SystemPoint
+	lastSMARTAt time.Time
+
+	startedAt      time.Time
+	lastWebHit     atomic.Int64 // Unix 秒：最近一次前端请求时间，用于无人访问自动降频省电
+	lastWritersHit atomic.Int64 // Unix 秒：最近一次请求 /api/writers 时间，30s 无访问即暂停 /proc/<pid>/io 遍历
+	stopCh         chan struct{}
+	stopOnce       sync.Once
+	httpSrv        *http.Server
 
 	consentMu sync.Mutex
 }
@@ -74,20 +90,48 @@ type cumPoint struct {
 
 // New 构造并立即执行一次扫描，确保启动后第一个请求就有数据可用。
 func New(cfg Config) (*Server, error) {
-	h, err := store.Open(cfg.DataDir, cfg.Retain, cfg.MinGap)
+	settingsStore, err := store.OpenSettings(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	st := settingsStore.Get()
+	retainDays := st.RetentionDays
+	if retainDays <= 0 {
+		retainDays = 180
+	}
+	retainDur := time.Duration(retainDays) * 24 * time.Hour
+
+	h, err := store.Open(cfg.DataDir, retainDur, cfg.MinGap)
+	if err != nil {
+		return nil, err
+	}
+	dailyIO, err := store.OpenDailyIO(cfg.DataDir, retainDays)
+	if err != nil {
+		return nil, err
+	}
+	dailyIO.SetFlushInterval(time.Duration(st.FlushIntervalMin) * time.Minute)
+
+	smartDaily, err := store.OpenDiskSmart(cfg.DataDir, retainDays)
 	if err != nil {
 		return nil, err
 	}
 	s := &Server{
-		cfg:        cfg,
-		hist:       h,
-		ioLastRaw:  make(map[string]diskstats.RawStat),
-		ioSeries:   make(map[string][]ioPoint),
-		ioCum:      make(map[string][]cumPoint),
-		sysSampler: health.NewSampler(),
+		cfg:          cfg,
+		hist:         h,
+		dailyIO:      dailyIO,
+		smartDaily:   smartDaily,
+		settings:     settingsStore,
+		ioLastRaw:    make(map[string]diskstats.RawStat),
+		ioSeries:     make(map[string][]ioPoint),
+		ioCum:        make(map[string][]cumPoint),
+		iotopSampler: iotop.NewSampler(),
+		sysSampler:   health.NewSampler(),
+		startedAt:    time.Now(),
+		stopCh:       make(chan struct{}),
 	}
 	if cfg.Demo {
 		s.seedDemoHistory()
+		s.seedDemoDailyIO()
 	} else {
 		s.sampleSystem(true)
 	}
@@ -95,17 +139,98 @@ func New(cfg Config) (*Server, error) {
 	return s, nil
 }
 
-// Run 启动后台扫描循环与 HTTP 服务，阻塞直到出错。
+// applyStorageSettings 将设置中的保存时长与落盘合并周期实时应用到三个持久化存储。
+func (s *Server) applyStorageSettings(st store.Settings, pruneNow bool) {
+	days := st.RetentionDays
+	if days <= 0 {
+		days = 180
+	}
+	if s.hist != nil {
+		s.hist.SetRetain(time.Duration(days) * 24 * time.Hour)
+	}
+	if s.dailyIO != nil {
+		s.dailyIO.SetRetainDays(days)
+		s.dailyIO.SetFlushInterval(time.Duration(st.FlushIntervalMin) * time.Minute)
+	}
+	if s.smartDaily != nil {
+		s.smartDaily.SetRetainDays(days)
+	}
+	if !st.EnableProcessIO && s.iotopSampler != nil {
+		s.iotopSampler.Reset()
+	}
+	if pruneNow {
+		s.pruneAll()
+	}
+}
+
+func (s *Server) pruneAll() {
+	if s.hist != nil {
+		if err := s.hist.Prune(); err != nil {
+			log.Printf("清理 eMMC 历史失败：%v", err)
+		}
+	}
+	if s.dailyIO != nil {
+		if err := s.dailyIO.Prune(); err != nil {
+			log.Printf("清理日写入记录失败：%v", err)
+		}
+	}
+	if s.smartDaily != nil {
+		if err := s.smartDaily.Prune(); err != nil {
+			log.Printf("清理物理盘 SMART 历史失败：%v", err)
+		}
+	}
+}
+
+// Close 优雅停止后台循环并立即把未落盘的当日写入计数刷盘保存，防止容器停止丢数。
+func (s *Server) Close() {
+	s.stopOnce.Do(func() {
+		close(s.stopCh)
+	})
+	if s.dailyIO != nil {
+		_ = s.dailyIO.Flush()
+	}
+}
+
+// Shutdown 优雅关闭 HTTP 服务并持久化内存缓冲。
+func (s *Server) Shutdown(ctx context.Context) error {
+	var err error
+	if s.httpSrv != nil {
+		err = s.httpSrv.Shutdown(ctx)
+	}
+	s.Close()
+	return err
+}
+
+func (s *Server) markWebActivity() {
+	s.lastWebHit.Store(time.Now().Unix())
+}
+
+func (s *Server) isIdlePowerSave(windowSec int64) bool {
+	if s.settings != nil && !s.settings.Get().IdlePowerSave {
+		return false
+	}
+	last := s.lastWebHit.Load()
+	if last == 0 {
+		return true
+	}
+	return time.Now().Unix()-last > windowSec
+}
+
+// Run 启动后台扫描循环与 HTTP 服务，阻塞直到出错或优雅关闭。
 func (s *Server) Run() error {
 	go s.scanLoop()
 	go s.pruneLoop()
 	go s.diskIOLoop()
 	go s.systemLoop()
+	go s.writersLoop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/scan", s.handleScan)
 	mux.HandleFunc("/api/consent", s.handleConsent)
+	mux.HandleFunc("/api/settings", s.handleSettings)
+	mux.HandleFunc("/api/runtime", s.handleRuntime)
+	mux.HandleFunc("/api/maintenance/prune", s.handleMaintenancePrune)
 	mux.HandleFunc("/api/history", s.handleHistory)
 	mux.HandleFunc("/api/version", s.handleVersion)
 	mux.HandleFunc("/api/stats/daily", s.handleStatsDaily)
@@ -113,26 +238,47 @@ func (s *Server) Run() error {
 	mux.HandleFunc("/api/events/recent", s.handleEventsRecent)
 	mux.HandleFunc("/api/system", s.handleSystem)
 	mux.HandleFunc("/api/diskio", s.handleDiskIO)
+	mux.HandleFunc("/api/daily-io", s.handleDailyIO)
+	mux.HandleFunc("/api/writers", s.handleWriters)
+	mux.HandleFunc("/api/report", s.handleReport)
 	mux.Handle("/", s.staticHandler(http.FileServer(http.FS(s.cfg.WebFS))))
 
-	log.Printf("EmmcGuard %s 正在监听 %s", s.cfg.Version, s.cfg.Listen)
-	return http.ListenAndServe(s.cfg.Listen, logMiddleware(mux))
+	s.httpSrv = &http.Server{
+		Addr:              s.cfg.Listen,
+		Handler:           s.logMiddleware(mux),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	log.Printf("NasVital (EmmcGuard) %s 正在监听 %s", s.cfg.Version, s.cfg.Listen)
+	err := s.httpSrv.ListenAndServe()
+	if err == http.ErrServerClosed {
+		return nil
+	}
+	return err
 }
 
 func (s *Server) scanLoop() {
 	t := time.NewTicker(s.cfg.ScanInterval)
 	defer t.Stop()
-	for range t.C {
-		s.scanOnce()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case <-t.C:
+			s.scanOnce()
+		}
 	}
 }
 
 func (s *Server) pruneLoop() {
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
-	for range t.C {
-		if err := s.hist.Prune(); err != nil {
-			log.Printf("清理历史数据失败：%v", err)
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case <-t.C:
+			s.pruneAll()
 		}
 	}
 }
@@ -304,11 +450,31 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func logMiddleware(next http.Handler) http.Handler {
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+// logMiddleware 在开启 QuietAccessLog 时屏蔽常规 GET 2xx/3xx 轮询日志，避免容器日志刷爆系统盘；
+// 始终保留错误响应（>=400）与非 GET 操作日志。
+func (s *Server) logMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		next.ServeHTTP(w, r)
-		log.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start))
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		quiet := true
+		if s.settings != nil {
+			quiet = s.settings.Get().QuietAccessLog
+		}
+		if quiet && r.Method == http.MethodGet && rec.status < 400 {
+			return
+		}
+		log.Printf("%s %s %d %s", r.Method, r.URL.Path, rec.status, time.Since(start))
 	})
 }
 
@@ -385,6 +551,7 @@ func (s *Server) handleEventsRecent(w http.ResponseWriter, r *http.Request) {
 
 // handleSystem 返回实时主机系统负载、历史负载曲线、温湿度风扇传感器及物理磁盘 SMART 健康度。
 func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
+	s.markWebActivity()
 	if s.cfg.Demo {
 		writeJSON(w, http.StatusOK, demoSystemSnapshot())
 		return
@@ -418,11 +585,34 @@ func (s *Server) systemLoop() {
 	}
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
-	for range t.C {
-		s.sysMu.RLock()
-		withSMART := s.lastSMARTAt.IsZero() || time.Since(s.lastSMARTAt) >= smartGap
-		s.sysMu.RUnlock()
-		s.sampleSystem(withSMART)
+	var lastTick time.Time
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case now := <-t.C:
+			s.sysMu.RLock()
+			withSMART := s.lastSMARTAt.IsZero() || time.Since(s.lastSMARTAt) >= smartGap
+			s.sysMu.RUnlock()
+			// 无人查看页面超 60 秒且无需刷 SMART 时，自动降频至 30 秒采样以节省 CPU
+			if !withSMART && s.isIdlePowerSave(60) && !lastTick.IsZero() && now.Sub(lastTick) < 30*time.Second {
+				continue
+			}
+			lastTick = now
+			s.sampleSystem(withSMART)
+		}
+	}
+}
+
+func (s *Server) probeOptions() health.ProbeOptions {
+	st := store.DefaultSettings()
+	if s.settings != nil {
+		st = s.settings.Get()
+	}
+	return health.ProbeOptions{
+		RespectStandby: st.RespectStandby,
+		TempWarnHDD:    st.TempWarnHDD,
+		TempWarnNVMe:   st.TempWarnNVMe,
 	}
 }
 
@@ -430,7 +620,50 @@ func (s *Server) sampleSystem(withSMART bool) {
 	if s.sysSampler == nil {
 		s.sysSampler = health.NewSampler()
 	}
-	info := s.sysSampler.Sample(s.cfg.SysRoot, s.cfg.ProcRoot, withSMART)
+	opts := s.probeOptions()
+	info := s.sysSampler.SampleWithOptions(s.cfg.SysRoot, s.cfg.ProcRoot, withSMART, opts)
+
+	// 持久化每日磁盘 SMART 快照并附加 7 天增量 + 长期日均写入 + 寿命预估
+	today := info.GeneratedAt.Local().Format("2006-01-02")
+	for i := range info.Disks {
+		d := &info.Disks[i]
+		short := filepath.Base(d.Device)
+		if s.dailyIO != nil {
+			sum := s.dailyIO.Summary(short, 30, nil)
+			d.DailyWriteAvgBytes = sum.StableDailyBytes
+			d.TrackedDays = sum.TrackedDays
+		}
+		if d.Available && s.smartDaily != nil {
+			snap := store.DiskSmartDay{
+				Date:                  today,
+				Device:                d.Device,
+				Model:                 d.Model,
+				TempMaxC:              d.TempC,
+				PowerOnHours:          d.PowerOnHours,
+				UsedPercent:           d.UsedPercent,
+				AvailableSpare:        d.AvailableSpare,
+				TotalWrittenBytes:     d.TotalWrittenBytes,
+				ReallocatedSectorCt:   d.ReallocatedSectorCt,
+				PendingSectorCt:       d.PendingSectorCt,
+				UncorrectableSectorCt: d.UncorrectableSectorCt,
+				UDMACRCErrorCt:        d.UDMACRCErrorCt,
+				StartStopCount:        d.StartStopCount,
+				PowerCycleCount:       d.PowerCycleCount,
+				LoadCycleCount:        d.LoadCycleCount,
+			}
+			if withSMART {
+				_ = s.smartDaily.Record(snap)
+			}
+			delta := s.smartDaily.Delta(d.Device, snap, 7)
+			d.BaselineDays = delta.BaselineDays
+			d.ReallocatedDelta7d = delta.ReallocatedDelta
+			d.PendingDelta7d = delta.PendingDelta
+			d.UncorrectableDelta7d = delta.UncorrectableDelta
+			d.CRCDelta7d = delta.CRCDelta
+			d.LoadCycleDelta7d = delta.LoadCycleDelta
+			health.EnrichDiskAssessment(d, opts)
+		}
+	}
 
 	s.sysMu.Lock()
 	defer s.sysMu.Unlock()
@@ -449,10 +682,240 @@ func (s *Server) sampleSystem(withSMART bool) {
 		TxBps:         info.Network.TxBytesPerSec,
 		Load1:         info.CPU.Load1,
 	}
-	s.sysSeries = append(s.sysSeries, pt)
-	if len(s.sysSeries) > 120 {
-		s.sysSeries = s.sysSeries[len(s.sysSeries)-120:]
+	const maxSysSeries = 120
+	if len(s.sysSeries) < maxSysSeries {
+		s.sysSeries = append(s.sysSeries, pt)
+	} else {
+		// 原地前移覆盖，彻底杜绝 Go 切片底层数组头部滞留增长
+		copy(s.sysSeries, s.sysSeries[1:])
+		s.sysSeries[maxSysSeries-1] = pt
 	}
+}
+
+func (s *Server) writersLoop() {
+	if s.cfg.Demo {
+		return
+	}
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case <-t.C:
+			st := store.DefaultSettings()
+			if s.settings != nil {
+				st = s.settings.Get()
+			}
+			if !st.EnableProcessIO {
+				s.iotopSampler.Reset()
+				continue
+			}
+			// 无人查看页面超 30 秒时自动暂停遍历 /proc/<pid>/io，并释放旧 PID 缓存
+			if st.IdlePowerSave {
+				lastW := s.lastWritersHit.Load()
+				if lastW == 0 || time.Now().Unix()-lastW > 30 {
+					s.iotopSampler.Reset()
+					continue
+				}
+			}
+			s.iotopSampler.Sample(s.cfg.ProcRoot)
+		}
+	}
+}
+
+func (s *Server) handleWriters(w http.ResponseWriter, r *http.Request) {
+	s.markWebActivity()
+	s.lastWritersHit.Store(time.Now().Unix())
+	if s.settings != nil && !s.settings.Get().EnableProcessIO {
+		writeJSON(w, http.StatusOK, iotop.Snapshot{
+			GeneratedAt: time.Now(),
+			Available:   false,
+			Note:        "已在「设置」中关闭进程写入排行追踪以节省 CPU，如需排查写入元凶请重新开启",
+		})
+		return
+	}
+	if s.cfg.Demo {
+		writeJSON(w, http.StatusOK, iotop.DemoSnapshot())
+		return
+	}
+	snap := s.iotopSampler.Last()
+	if snap.GeneratedAt.IsZero() || time.Since(snap.GeneratedAt) > 10*time.Second {
+		snap = s.iotopSampler.Sample(s.cfg.ProcRoot)
+	}
+	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	s.markWebActivity()
+	if s.settings == nil {
+		writeJSON(w, http.StatusOK, store.DefaultSettings())
+		return
+	}
+	if r.Method == http.MethodPost {
+		prev := s.settings.Get()
+		req := prev
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "配置格式无效：" + err.Error()})
+			return
+		}
+		saved, err := s.settings.Save(req)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "保存配置失败：" + err.Error()})
+			return
+		}
+		s.applyStorageSettings(saved, saved.RetentionDays < prev.RetentionDays)
+		if !s.cfg.Demo {
+			go s.sampleSystem(true)
+		}
+		writeJSON(w, http.StatusOK, saved)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.settings.Get())
+}
+
+type runtimeFileStat struct {
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
+}
+
+type runtimeStats struct {
+	HeapAllocBytes   uint64            `json:"heap_alloc_bytes"`
+	SysBytes         uint64            `json:"sys_bytes"`
+	NumGoroutine     int               `json:"num_goroutine"`
+	UptimeSeconds    int64             `json:"uptime_seconds"`
+	DataDirBytes     int64             `json:"data_dir_bytes"`
+	DataFiles        []runtimeFileStat `json:"data_files"`
+	SamplingMode     string            `json:"sampling_mode"` // "active" | "idle_powersave"
+	RetentionDays    int               `json:"retention_days"`
+	FlushIntervalMin int               `json:"flush_interval_min"`
+}
+
+func (s *Server) collectRuntimeStats() runtimeStats {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+
+	var totalBytes int64
+	var files []runtimeFileStat
+	if entries, err := os.ReadDir(s.cfg.DataDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if fi, err := e.Info(); err == nil {
+				totalBytes += fi.Size()
+				files = append(files, runtimeFileStat{Name: e.Name(), Bytes: fi.Size()})
+			}
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].Bytes > files[j].Bytes })
+
+	st := store.DefaultSettings()
+	if s.settings != nil {
+		st = s.settings.Get()
+	}
+	mode := "active"
+	if s.isIdlePowerSave(60) {
+		mode = "idle_powersave"
+	}
+	return runtimeStats{
+		HeapAllocBytes:   ms.HeapAlloc,
+		SysBytes:         ms.Sys,
+		NumGoroutine:     runtime.NumGoroutine(),
+		UptimeSeconds:    int64(time.Since(s.startedAt).Seconds()),
+		DataDirBytes:     totalBytes,
+		DataFiles:        files,
+		SamplingMode:     mode,
+		RetentionDays:    st.RetentionDays,
+		FlushIntervalMin: st.FlushIntervalMin,
+	}
+}
+
+func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.collectRuntimeStats())
+}
+
+func (s *Server) handleMaintenancePrune(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "仅支持 POST"})
+		return
+	}
+	s.pruneAll()
+	runtime.GC()
+	writeJSON(w, http.StatusOK, s.collectRuntimeStats())
+}
+
+func (s *Server) handleDailyIO(w http.ResponseWriter, r *http.Request) {
+	s.markWebActivity()
+	device := strings.TrimSpace(r.URL.Query().Get("device"))
+	// 物理盘前端可能传 /dev/nvme0n1 或 /dev/sda，自动提取 basename 与 diskstats 键保持一致
+	if strings.HasPrefix(device, "/dev/") {
+		device = filepath.Base(device)
+	}
+	if device == "" {
+		s.mu.RLock()
+		if len(s.last) > 0 {
+			device = s.last[0].Name
+		}
+		s.mu.RUnlock()
+	}
+	if device == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "缺少 device 参数"})
+		return
+	}
+	days := 30
+	if v := r.URL.Query().Get("days"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 365 {
+			days = n
+		}
+	}
+	var devSize int64
+	s.mu.RLock()
+	for _, d := range s.last {
+		if d.Name == device {
+			devSize = d.SizeBytes
+			break
+		}
+	}
+	s.mu.RUnlock()
+	sum := s.dailyIO.Summary(device, days, s.hist, devSize)
+	writeJSON(w, http.StatusOK, sum)
+}
+
+func (s *Server) seedDemoDailyIO() {
+	if s.dailyIO == nil {
+		return
+	}
+	now := time.Now()
+	seedDev := func(dev string, totalDays int, baseGB float64, spikes map[int]float64) {
+		if s.dailyIO.HasDevice(dev) {
+			return
+		}
+		for i := totalDays - 1; i >= 0; i-- {
+			d := now.AddDate(0, 0, -i).Local().Format("2006-01-02")
+			gb := baseGB * (0.78 + 0.42*math.Abs(math.Sin(float64(i)*0.73+0.5)))
+			if sp, ok := spikes[i]; ok {
+				gb = sp
+			}
+			secs := int64(86400)
+			if i == 0 {
+				secs = int64(now.Hour()*3600 + now.Minute()*60 + now.Second())
+				if secs < 3600 {
+					secs = 3600
+				}
+				gb = gb * (float64(secs) / 86400.0)
+			}
+			s.dailyIO.SeedDay(dev, d, uint64(gb*1e9), secs)
+		}
+	}
+	// 为 eMMC 与 4 块演示物理盘全部写入近 180 天记录，方便在前端切换 30/90/180/365 天与不同硬盘验证
+	seedDev("mmcblk0（演示数据）", 180, 1.85, map[int]float64{8: 6.9, 44: 5.8, 112: 7.4})
+	seedDev("mmcblk1（演示数据）", 180, 6.2, map[int]float64{5: 18.4, 52: 19.6})
+	seedDev("nvme0n1", 180, 36.0, map[int]float64{12: 118.0, 68: 142.0})
+	seedDev("sda", 180, 42.0, map[int]float64{6: 165.0, 81: 210.0})
+	seedDev("sdb", 180, 18.0, map[int]float64{15: 62.0})
+	seedDev("sdc", 180, 4.5, map[int]float64{22: 28.0})
+	_ = s.dailyIO.Flush()
 }
 
 func demoSystemSnapshot() health.SystemInfo {
@@ -580,7 +1043,7 @@ func (s *Server) seedDemoHistory() {
 
 // ---------- 实时写入统计（/proc/diskstats） ----------
 
-// diskIOLoop 周期性采样 /proc/diskstats，计算写入速率/IOPS 增量。演示模式下数据是即时生成的，不需要真实采样循环。
+// diskIOLoop 周期性采样 /proc/diskstats，计算写入速率/IOPS 增量。无人访问页面时降频至 10 秒，兼顾日写入精确与低功耗。
 func (s *Server) diskIOLoop() {
 	if s.cfg.Demo {
 		return
@@ -588,8 +1051,18 @@ func (s *Server) diskIOLoop() {
 	s.sampleDiskIO()
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
-	for range t.C {
-		s.sampleDiskIO()
+	var lastTick time.Time
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case now := <-t.C:
+			if s.isIdlePowerSave(60) && !lastTick.IsZero() && now.Sub(lastTick) < 10*time.Second {
+				continue
+			}
+			lastTick = now
+			s.sampleDiskIO()
+		}
 	}
 }
 
@@ -618,42 +1091,86 @@ func (s *Server) sampleDiskIO() {
 	s.ioMu.Lock()
 	defer s.ioMu.Unlock()
 
+	dtSec := 0.0
+	if !s.ioLastAt.IsZero() {
+		dtSec = now.Sub(s.ioLastAt).Seconds()
+	}
+
+	// 同时把物理整盘（nvme* / sd*）也写入 dailyIO 持久化统计，用于硬盘日均写入与 SSD 寿命校准
 	for name, cur := range raw {
+		isWholePhys := strings.HasPrefix(name, "nvme") && !strings.Contains(name, "p")
+		if !isWholePhys && strings.HasPrefix(name, "sd") && len(name) >= 3 && len(name) <= 4 {
+			allLower := true
+			for _, r := range name[2:] {
+				if r < 'a' || r > 'z' {
+					allLower = false
+					break
+				}
+			}
+			isWholePhys = allLower
+		}
+
 		interested := false
+		isMainEMMC := false
 		for _, md := range mainDevices {
-			if name == md || strings.HasPrefix(name, md+"p") {
+			if name == md {
+				interested = true
+				isMainEMMC = true
+				break
+			}
+			if strings.HasPrefix(name, md+"p") {
 				interested = true
 				break
 			}
 		}
+
+		if (isMainEMMC || isWholePhys) && s.dailyIO != nil {
+			s.dailyIO.Record(name, cur.SectorsWritten*512, dtSec, now)
+		}
+
 		if !interested {
 			continue
 		}
 
-		if prev, ok := s.ioLastRaw[name]; ok && !s.ioLastAt.IsZero() {
-			dt := now.Sub(s.ioLastAt).Seconds()
-			if dt > 0 {
-				dw := diffUint64(cur.WritesCompleted, prev.WritesCompleted)
-				ds := diffUint64(cur.SectorsWritten, prev.SectorsWritten)
-				bps := float64(ds*512) / dt
-				iops := float64(dw) / dt
-				s.ioSeries[name] = append(s.ioSeries[name], ioPoint{Time: now, Bps: bps, Iops: iops})
-				if len(s.ioSeries[name]) > 360 {
-					s.ioSeries[name] = s.ioSeries[name][len(s.ioSeries[name])-360:]
-				}
+		if prev, ok := s.ioLastRaw[name]; ok && dtSec > 0 {
+			dw := diffUint64(cur.WritesCompleted, prev.WritesCompleted)
+			ds := diffUint64(cur.SectorsWritten, prev.SectorsWritten)
+			bps := float64(ds*512) / dtSec
+			iops := float64(dw) / dtSec
+			const maxIOSeries = 360
+			pts := s.ioSeries[name]
+			if len(pts) < maxIOSeries {
+				s.ioSeries[name] = append(pts, ioPoint{Time: now, Bps: bps, Iops: iops})
+			} else {
+				// 原地前移，固定内存不泄漏旧底层数组
+				copy(pts, pts[1:])
+				pts[maxIOSeries-1] = ioPoint{Time: now, Bps: bps, Iops: iops}
+				s.ioSeries[name] = pts
 			}
 		}
 
-		s.ioCum[name] = append(s.ioCum[name], cumPoint{Time: now, Bytes: cur.SectorsWritten * 512})
-		cutoff := now.Add(-24 * time.Hour)
+		// 24 小时累计窗口按 1 分钟粒度采样（最多 ~1,440 点，比 2 秒采样省 30 倍内存）且原地前移压缩
+		curBytes := cur.SectorsWritten * 512
 		cum := s.ioCum[name]
-		i := 0
-		for i < len(cum) && cum[i].Time.Before(cutoff) {
-			i++
+		if len(cum) > 0 && curBytes < cum[len(cum)-1].Bytes {
+			// 宿主机重启导致内核块设备写入计数器归零，重置累计窗口避免减法下溢
+			cum = cum[:0]
 		}
-		if i > 0 {
-			s.ioCum[name] = cum[i:]
+		if len(cum) == 0 || now.Sub(cum[len(cum)-1].Time) >= time.Minute {
+			cum = append(cum, cumPoint{Time: now, Bytes: curBytes})
+		} else {
+			cum[len(cum)-1] = cumPoint{Time: now, Bytes: curBytes}
 		}
+		cutoff := now.Add(-24 * time.Hour)
+		drop := 0
+		for drop < len(cum) && cum[drop].Time.Before(cutoff) {
+			drop++
+		}
+		if drop > 0 {
+			kept := copy(cum, cum[drop:])
+			cum = cum[:kept]
+		}
+		s.ioCum[name] = cum
 
 		s.ioLastRaw[name] = cur
 	}
@@ -670,11 +1187,23 @@ type diskIODevice struct {
 	Device              string        `json:"device"`
 	Label               string        `json:"label"`
 	Kind                string        `json:"kind"`
+	MountPoint          string        `json:"mount_point,omitempty"`
 	WriteBps            float64       `json:"write_bytes_per_sec"`
 	IOPS                float64       `json:"iops"`
 	Write24hMiB         float64       `json:"write_mib_24h"`
 	SampleWindowSeconds float64       `json:"sample_window_seconds"`
 	DWPD24h             *float64      `json:"dwpd_24h,omitempty"`
+	StableDailyBytes    float64       `json:"stable_daily_bytes,omitempty"`
+	AvgDailyBytes7d     float64       `json:"avg_daily_bytes_7d,omitempty"`
+	AvgDailyBytes30d    float64       `json:"avg_daily_bytes_30d,omitempty"`
+	TodayWrittenBytes   uint64        `json:"today_written_bytes,omitempty"`
+	TrackedDays         int           `json:"tracked_days,omitempty"`
+	TrackedSeconds      int64         `json:"tracked_seconds,omitempty"`
+	Confidence          string        `json:"confidence,omitempty"`
+	ConfidenceLabel     string        `json:"confidence_label,omitempty"`
+	BasisLabel          string        `json:"basis_label,omitempty"`
+	CalibratedTierBytes float64       `json:"calibrated_tier_bytes,omitempty"`
+	CalibratedNote      string        `json:"calibrated_note,omitempty"`
 	Series              []diskIOPoint `json:"series"`
 }
 
@@ -695,10 +1224,13 @@ func containsStr(list []string, v string) bool {
 }
 
 func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request) {
+	s.markWebActivity()
 	if s.cfg.Demo {
-		writeJSON(w, http.StatusOK, demoDiskIO())
+		writeJSON(w, http.StatusOK, s.demoDiskIO())
 		return
 	}
+
+	mounts := iotop.ResolveMounts(s.cfg.ProcRoot)
 
 	s.mu.RLock()
 	mainDevices := make([]string, 0, len(s.last))
@@ -751,19 +1283,33 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request) {
 			var write24hMiB float64
 			var winSec float64
 			if cum := s.ioCum[name]; len(cum) >= 2 {
-				delta := cum[len(cum)-1].Bytes - cum[0].Bytes
+				delta := diffUint64(cum[len(cum)-1].Bytes, cum[0].Bytes)
 				write24hMiB = float64(delta) / (1024 * 1024)
 				winSec = cum[len(cum)-1].Time.Sub(cum[0].Time).Seconds()
 			}
 
 			dev := diskIODevice{
-				Device: name, Label: labelFor(name, main), Kind: kind,
+				Device: name, Label: labelFor(name, main), Kind: kind, MountPoint: mounts[name],
 				WriteBps: lastBps, IOPS: lastIops, Write24hMiB: write24hMiB, SampleWindowSeconds: winSec, Series: series,
 			}
 			if kind == "disk" {
 				if capVal := capacity[main]; capVal > 0 {
 					dwpd := (write24hMiB * 1024 * 1024) / float64(capVal)
 					dev.DWPD24h = &dwpd
+				}
+				if s.dailyIO != nil {
+					sum := s.dailyIO.Summary(main, 30, s.hist, capacity[main])
+					dev.StableDailyBytes = sum.StableDailyBytes
+					dev.AvgDailyBytes7d = sum.AvgDailyBytes7d
+					dev.AvgDailyBytes30d = sum.AvgDailyBytes30d
+					dev.TodayWrittenBytes = sum.TodayWrittenBytes
+					dev.TrackedDays = sum.TrackedDays
+					dev.TrackedSeconds = sum.TrackedSeconds
+					dev.Confidence = sum.Confidence
+					dev.ConfidenceLabel = sum.ConfidenceLabel
+					dev.BasisLabel = sum.BasisLabel
+					dev.CalibratedTierBytes = sum.CalibratedTierBytes
+					dev.CalibratedNote = sum.CalibratedNote
 				}
 			}
 			devices = append(devices, dev)
@@ -773,10 +1319,10 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"generated_at": time.Now(), "devices": devices})
 }
 
-// demoDiskIO 为演示模式即时生成一组看起来会"实时波动"的虚构写入数据，不依赖后台采样状态，
-// 每次请求都基于当前时间重新计算，所以轮询时数值会持续变化，视觉上和真实数据无异。
-func demoDiskIO() map[string]any {
+// demoDiskIO 为演示模式即时生成一组看起来会"实时波动"的虚构写入数据，同时附上挂载点与长期稳定日均写入统计。
+func (s *Server) demoDiskIO() map[string]any {
 	now := time.Now()
+	demoMounts := iotop.DemoSnapshot().Mounts
 	mkSeries := func(baseBps, baseIops, amp, shift float64, n int) []diskIOPoint {
 		pts := make([]diskIOPoint, 0, n)
 		for i := n - 1; i >= 0; i-- {
@@ -798,7 +1344,10 @@ func demoDiskIO() map[string]any {
 	}
 
 	mk := func(device, label, kind string, baseBps, baseIops, amp, shift, write24h, capBytes float64, withDwpd bool) diskIODevice {
-		d := diskIODevice{Device: device, Label: label, Kind: kind, Series: mkSeries(baseBps, baseIops, amp, shift, 120), Write24hMiB: write24h, SampleWindowSeconds: 86400}
+		d := diskIODevice{
+			Device: device, Label: label, Kind: kind, MountPoint: demoMounts[device],
+			Series: mkSeries(baseBps, baseIops, amp, shift, 120), Write24hMiB: write24h, SampleWindowSeconds: 86400,
+		}
 		if len(d.Series) > 0 {
 			last := d.Series[len(d.Series)-1]
 			d.WriteBps, d.IOPS = last.Bps, last.Iops
@@ -807,16 +1356,30 @@ func demoDiskIO() map[string]any {
 			dwpd := write24h * 1024 * 1024 / capBytes
 			d.DWPD24h = &dwpd
 		}
+		if kind == "disk" && s.dailyIO != nil {
+			sum := s.dailyIO.Summary(device, 30, s.hist, int64(capBytes))
+			d.StableDailyBytes = sum.StableDailyBytes
+			d.AvgDailyBytes7d = sum.AvgDailyBytes7d
+			d.AvgDailyBytes30d = sum.AvgDailyBytes30d
+			d.TodayWrittenBytes = sum.TodayWrittenBytes
+			d.TrackedDays = sum.TrackedDays
+			d.TrackedSeconds = sum.TrackedSeconds
+			d.Confidence = sum.Confidence
+			d.ConfidenceLabel = sum.ConfidenceLabel
+			d.BasisLabel = sum.BasisLabel
+			d.CalibratedTierBytes = sum.CalibratedTierBytes
+			d.CalibratedNote = sum.CalibratedNote
+		}
 		return d
 	}
 
 	devices := []diskIODevice{
-		mk("mmcblk0（演示数据）", "整盘 mmcblk0（演示数据）", "disk", 24800, 2.6, 8600, 0.0, 107.9, 32*1e9, true),
+		mk("mmcblk0（演示数据）", "整盘 mmcblk0（演示数据）", "disk", 24800, 2.6, 8600, 0.0, 1780.0, 32*1e9, true),
 		mk("mmcblk0p1（演示数据）", "分区 mmcblk0p1（演示数据）", "partition", 0, 0.0, 0, 0.4, 0.0, 32*1e9, false),
 		mk("mmcblk0p2（演示数据）", "分区 mmcblk0p2（演示数据）", "partition", 0, 0.0, 0, 0.8, 0.0, 32*1e9, false),
-		mk("mmcblk0p3（演示数据）", "分区 mmcblk0p3（演示数据）", "partition", 2100, 0.4, 950, 1.3, 6.39, 32*1e9, false),
-		mk("mmcblk0p4（演示数据）", "分区 mmcblk0p4（演示数据）", "partition", 9400, 1.2, 4100, 2.1, 26.56, 32*1e9, false),
-		mk("mmcblk0p5（演示数据）", "分区 mmcblk0p5（演示数据）", "partition", 13300, 1.0, 4800, 3.4, 42.58, 32*1e9, false),
+		mk("mmcblk0p3（演示数据）", "分区 mmcblk0p3（演示数据）", "partition", 2100, 0.4, 950, 1.3, 126.0, 32*1e9, false),
+		mk("mmcblk0p4（演示数据）", "分区 mmcblk0p4（演示数据）", "partition", 9400, 1.2, 4100, 2.1, 610.0, 32*1e9, false),
+		mk("mmcblk0p5（演示数据）", "分区 mmcblk0p5（演示数据）", "partition", 13300, 1.0, 4800, 3.4, 1044.0, 32*1e9, false),
 		mk("mmcblk0p6（演示数据）", "分区 mmcblk0p6（演示数据）", "partition", 0, 0.0, 0, 4.0, 0.0, 32*1e9, false),
 		mk("mmcblk1（演示数据）", "整盘 mmcblk1（演示数据）", "disk", 680000, 28.4, 240000, 0.5, 6144.0, 16*1e9, true),
 		mk("mmcblk1p1（演示数据）", "分区 mmcblk1p1（演示数据）", "partition", 180000, 7.2, 65000, 1.7, 1520.0, 16*1e9, false),

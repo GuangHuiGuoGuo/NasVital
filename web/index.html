@@ -11,7 +11,7 @@
     var p = localStorage.getItem("eg-palette");
     if (p !== "gold" && p !== "mint") p = "gold";
     var mp = localStorage.getItem("eg-mode-pref");
-    if (mp !== "dark" && mp !== "light" && mp !== "auto") mp = "dark";
+    if (mp !== "dark" && mp !== "light" && mp !== "auto") mp = "auto";
     var resolved = mp === "auto"
       ? (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
       : mp;
@@ -66,6 +66,16 @@
       <span class="hdr-btn-label">立即刷新</span>
     </button>
 
+    <button class="hdr-btn hdr-btn-accent" id="reportBtn" type="button" title="一键生成脱敏硬件体检报告与手机长图海报">
+      <svg class="i sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>
+      <span class="hdr-btn-label">体检报告</span>
+    </button>
+
+    <button class="hdr-btn" id="settingsBtn" type="button" title="打开服务端参数与阈值设置">
+      <svg class="i sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span class="hdr-btn-label">设置</span>
+    </button>
+
     <div class="theme-switch">
       <button class="hdr-btn" id="themeBtn" type="button" aria-expanded="false" aria-controls="themePanel" title="切换配色与深浅主题">
         <svg class="i sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
@@ -102,7 +112,7 @@
   <div class="subbar-inner">
     <div class="nav-scroller" id="navScroller">
       <nav class="section-nav" id="sectionNav" aria-label="仪表盘区块快捷定位">
-        <a class="nav-pill active" href="#sec-cockpit" data-sec="sec-cockpit">eMMC 驾驶舱</a>
+        <a class="nav-pill active" href="#sec-cockpit" data-sec="sec-cockpit">系统盘健康</a>
         <a class="nav-pill" href="#sec-sysload" data-sec="sec-sysload">系统负载</a>
         <a class="nav-pill" href="#sec-disks" data-sec="sec-disks">硬盘健康</a>
         <a class="nav-pill" href="#sec-history" data-sec="sec-history">历史事件</a>
@@ -122,8 +132,8 @@
     <button class="alert-banner-btn" id="connRetryBtn" type="button">立即重试</button>
   </div>
 
-  <!-- 1. eMMC 系统盘驾驶舱 -->
-  <section class="dash-section" id="sec-cockpit" aria-label="eMMC 系统盘寿命与实时写入驾驶舱">
+  <!-- 1. eMMC 系统盘健康监测 -->
+  <section class="dash-section" id="sec-cockpit" aria-label="eMMC 系统盘寿命与实时监测">
     <div class="cockpit-toolbar">
       <div class="cockpit-title-wrap">
         <h1 class="cockpit-title">
@@ -142,7 +152,7 @@
       <article class="gpanel span-5 hero-lifespan-panel" id="heroLifespanPanel">
         <div class="gpanel-head wrap-head">
           <div class="gpanel-title-row">
-            <span class="gpanel-title">健康余量与实时寿命推算</span>
+            <span class="gpanel-title">健康余量与寿命预估</span>
             <span class="gpanel-sub-badge" id="lifespanDevTag">—</span>
           </div>
           <label class="endurance-wrap" for="enduranceSelect" title="选择参考闪存擦写耐受倍率以校准理论可写额度">
@@ -162,36 +172,37 @@
         <div class="hero-lifespan-main">
           <div class="lifespan-ring-box" id="lifespanRingHost" aria-label="eMMC 剩余健康比例"></div>
           <div class="lifespan-est-box">
-            <span class="lifespan-kicker">动态预估剩余可用时长</span>
+            <span class="lifespan-kicker" id="lifespanBasisKicker">基于长期日均预估剩余时长</span>
             <strong class="lifespan-big unknown" id="lifespanRemainTime">读取中…</strong>
-            <span class="lifespan-adj-badge" id="lifespanAdjustBadge">等待实时采样…</span>
+            <span class="lifespan-adj-badge" id="lifespanAdjustBadge">等待采样统计…</span>
+            <span class="lifespan-instant-hint" id="lifespanInstantHint">瞬时负荷参考：等待采样</span>
           </div>
         </div>
 
         <div class="lifespan-metrics-grid">
           <div class="lifespan-kv">
-            <span>混合推算日消耗</span>
+            <span>长期稳定日均写入</span>
             <b id="lifespanRateVal">—</b>
           </div>
           <div class="lifespan-kv">
-            <span>实时 / 24h 对比</span>
+            <span>今日已写 / 实时速度</span>
             <b id="lifespanInstantVs24h">—</b>
           </div>
           <div class="lifespan-kv">
-            <span>理论剩余可写</span>
+            <span>理论剩余可写额度</span>
             <b id="lifespanBudgetVal">—</b>
           </div>
         </div>
 
         <p class="lifespan-note" id="lifespanFootNote">
-          根据当前即时写入速率与累计日均写入量加权实时调节，仅供日常运维参考，不作为厂商售后或专业检测凭证。
+          主预估采用累计日均写入量平滑计算（监测天数越长越准确，不随瞬时波动剧烈跳动），仅供日常运维参考。
         </p>
       </article>
 
       <div class="span-7 stat-2x2">
         <article class="gpanel stat-panel status-solid unknown" id="statEolPanel">
           <div class="gpanel-head">
-            <span class="gpanel-title">预寿命状态 (EOL)</span>
+            <span class="gpanel-title">官方预寿命状态</span>
             <span class="gpanel-hint" id="statEolRaw">—</span>
           </div>
           <div class="stat-hero-body">
@@ -202,7 +213,7 @@
 
         <article class="gpanel stat-panel" id="statWrite24Panel">
           <div class="gpanel-head">
-            <span class="gpanel-title">累计 24h 写入量</span>
+            <span class="gpanel-title">近 24 小时写入量</span>
             <span class="gpanel-hint" id="statWriteRateHint">—</span>
           </div>
           <div class="stat-hero-body">
@@ -214,7 +225,7 @@
 
         <article class="gpanel stat-panel" id="statDwpdPanel">
           <div class="gpanel-head">
-            <span class="gpanel-title">24h 全盘写入倍数 (DWPD)</span>
+            <span class="gpanel-title">每日全盘写入占比</span>
             <span class="gpanel-hint" id="statIopsHint">—</span>
           </div>
           <div class="stat-hero-body">
@@ -225,7 +236,7 @@
 
         <article class="gpanel stat-panel" id="statTierSplitPanel">
           <div class="gpanel-head">
-            <span class="gpanel-title">SLC / 主存磨损对撞</span>
+            <span class="gpanel-title">高速缓存 / 主存磨损</span>
             <span class="gpanel-hint" id="statTierBadge">—</span>
           </div>
           <div class="stat-tier-body" id="statTierBody">
@@ -240,13 +251,13 @@
       <article class="gpanel chart-panel">
         <div class="gpanel-head">
           <div class="gpanel-title-row">
-            <span class="gpanel-title">写入速率曲线（整盘 &amp; 分区）</span>
+            <span class="gpanel-title">实时写入速度曲线</span>
             <span class="gpanel-sub-badge" id="bpsWindowBadge">实时采样</span>
           </div>
           <button class="icon-mini-btn" type="button" id="bpsTableBtn" aria-expanded="false" aria-controls="bpsTableWrap" title="切换数据表格视图">表格</button>
         </div>
         <div id="bpsChartHost" class="ts-chart-host">
-          <div class="empty-inline">正在采集写入速率曲线…</div>
+          <div class="empty-inline">正在采集写入速度曲线…</div>
         </div>
         <div id="bpsLegendHost" class="legend-table-wrap"></div>
         <div id="bpsTableWrap" class="table-wrap" hidden></div>
@@ -255,13 +266,13 @@
       <article class="gpanel chart-panel">
         <div class="gpanel-head">
           <div class="gpanel-title-row">
-            <span class="gpanel-title">写入频率曲线（IOPS）</span>
+            <span class="gpanel-title">每秒写入次数曲线（IOPS）</span>
             <span class="gpanel-sub-badge" id="iopsWindowBadge">实时采样</span>
           </div>
           <button class="icon-mini-btn" type="button" id="iopsTableBtn" aria-expanded="false" aria-controls="iopsTableWrap" title="切换数据表格视图">表格</button>
         </div>
         <div id="iopsChartHost" class="ts-chart-host">
-          <div class="empty-inline">正在采集 IOPS 曲线…</div>
+          <div class="empty-inline">正在采集写入次数曲线…</div>
         </div>
         <div id="iopsLegendHost" class="legend-table-wrap"></div>
         <div id="iopsTableWrap" class="table-wrap" hidden></div>
@@ -269,15 +280,57 @@
 
       <article class="gpanel chart-panel">
         <div class="gpanel-head wrap-head">
-          <span class="gpanel-title">各分区写入占比对比</span>
+          <span class="gpanel-title">热点分区与挂载目录占比</span>
           <div class="seg-group" role="group" aria-label="分区对比指标口径">
-            <button class="seg-btn" type="button" data-part-mode="24h" aria-pressed="true">24h 量</button>
-            <button class="seg-btn" type="button" data-part-mode="bps" aria-pressed="false">即时速率</button>
+            <button class="seg-btn" type="button" data-part-mode="24h" aria-pressed="true">24h 写入</button>
+            <button class="seg-btn" type="button" data-part-mode="bps" aria-pressed="false">当前速度</button>
           </div>
         </div>
-        <div class="part-hotspot-banner" id="partTopHint">分析热点写入分区…</div>
+        <div class="part-hotspot-banner" id="partTopHint">分析热点写入分区与挂载点…</div>
         <div id="partCompareHost" class="part-compare-host">
           <div class="empty-inline">暂无分区写入统计…</div>
+        </div>
+      </article>
+    </div>
+
+    <!-- Row 2.5: 7 + 5 长期每日写入柱状图（支持 30/90/180/365 天与全盘切换） + 实时写入元凶排行 -->
+    <div class="dash-grid">
+      <article class="gpanel span-7 chart-panel" id="dailyIoCard">
+        <div class="gpanel-head wrap-head">
+          <div class="gpanel-title-row">
+            <span class="gpanel-title" id="dailyIoTitle">近 30 天每日写入量（GB/天）</span>
+            <span class="gpanel-sub-badge" id="dailyIoBadge">长期统计</span>
+          </div>
+          <div class="head-tools">
+            <label class="visually-hidden" for="dailyIoDeviceSelect">选择查看每日写入量的磁盘</label>
+            <select class="mini-select" id="dailyIoDeviceSelect" title="切换查看系统盘或任意物理硬盘的每日写入历史"></select>
+            <div class="seg-group" role="group" aria-label="每日写入统计周期">
+              <button class="seg-btn" type="button" data-daily-io-days="30" aria-pressed="true">30天</button>
+              <button class="seg-btn" type="button" data-daily-io-days="90" aria-pressed="false">90天</button>
+              <button class="seg-btn" type="button" data-daily-io-days="180" aria-pressed="false">180天</button>
+              <button class="seg-btn" type="button" data-daily-io-days="365" aria-pressed="false">365天</button>
+            </div>
+            <span class="mini-pill" id="dailyIoAvgPill">均值 —</span>
+            <button class="icon-mini-btn" type="button" id="dailyIoTableBtn" aria-expanded="false" aria-controls="dailyIoTableWrap" title="切换每日写入数据表格">表格</button>
+          </div>
+        </div>
+        <div id="dailyIoChartHost" class="daily-io-chart-host">
+          <div class="empty-inline">正在加载每日写入记录…</div>
+        </div>
+        <div class="daily-io-foot" id="dailyIoFoot">按自然日持久化全盘累计写入量（含物理硬盘），异常高写日自动标黄提示，保存时长可在「设置」中自定义。</div>
+        <div id="dailyIoTableWrap" class="table-wrap" hidden></div>
+      </article>
+
+      <article class="gpanel span-5 writers-card" id="writersCard">
+        <div class="gpanel-head wrap-head">
+          <div class="gpanel-title-row">
+            <span class="gpanel-title">当前写入排行（进程 / 容器）</span>
+            <span class="gpanel-sub-badge" id="writersBadge">Top 10</span>
+          </div>
+          <span class="mini muted" id="writersSubHint">实时落盘追踪</span>
+        </div>
+        <div id="writersListHost" class="writers-list">
+          <div class="empty-inline">正在采样宿主机写入进程…</div>
         </div>
       </article>
     </div>
@@ -337,13 +390,13 @@
     <div class="stat-4grid">
       <article class="gpanel sys-kpi-tile">
         <div class="gpanel-head">
-          <span class="gpanel-title">CPU 总负载</span>
+          <span class="gpanel-title">CPU 总占用</span>
           <span class="gpanel-hint" id="sysCpuCoresHint">—</span>
         </div>
         <div class="stat-hero-body">
           <strong class="stat-big unknown" id="sysCpuVal">--</strong>
         </div>
-        <div class="stat-sub-line" id="sysCpuBreakSub">User — · Sys — · IOWait —</div>
+        <div class="stat-sub-line" id="sysCpuBreakSub">用户态 — · 系统 — · 磁盘等待 —</div>
       </article>
 
       <article class="gpanel sys-kpi-tile">
@@ -354,18 +407,18 @@
         <div class="stat-hero-body">
           <strong class="stat-big unknown" id="sysMemVal">--</strong>
         </div>
-        <div class="stat-sub-line" id="sysMemDetailSub">缓存 — · Swap —</div>
+        <div class="stat-sub-line" id="sysMemDetailSub">文件缓存 — · 交换区 —</div>
       </article>
 
       <article class="gpanel sys-kpi-tile">
         <div class="gpanel-head">
-          <span class="gpanel-title">1 分钟平均负载</span>
+          <span class="gpanel-title">系统排队负荷</span>
           <span class="gpanel-hint" id="sysProcsHint">—</span>
         </div>
         <div class="stat-hero-body">
           <strong class="stat-big unknown" id="sysLoadVal">--</strong>
         </div>
-        <div class="stat-sub-line" id="sysLoadSub">5m — · 15m —</div>
+        <div class="stat-sub-line" id="sysLoadSub">5分钟 — · 15分钟 —</div>
       </article>
 
       <article class="gpanel sys-kpi-tile">
@@ -424,15 +477,15 @@
     </article>
   </section>
 
-  <!-- 3. 专注区块 B：其它硬件与物理磁盘健康度（NVMe / SATA SSD / HDD） -->
-  <section class="dash-section" id="sec-disks" aria-label="物理磁盘与硬件健康度">
+  <!-- 3. 专注区块 B：物理硬盘健康状态（NVMe / SATA SSD / HDD） -->
+  <section class="dash-section" id="sec-disks" aria-label="物理硬盘健康状态">
     <div class="section-head wrap-head">
       <div class="section-head-title">
         <h2>
           <svg class="i sm" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="11" r="3"/><path d="M7 17h.01M17 17h.01"/></svg>
-          其它硬件与物理磁盘健康度（NVMe / SSD / HDD）
+          物理硬盘健康状态（NVMe / SSD / HDD）
         </h2>
-        <span class="muted mini">按硬盘展示 SMART 结论、SSD 剩余磨损/写入量、HDD 坏道计数、温度与实时读写 I/O</span>
+        <span class="muted mini">按硬盘展示 SMART 结论、SSD 剩余磨损/写入量、HDD 坏道计数、服役时长、温度与实时读写 I/O</span>
       </div>
       <div class="head-tools">
         <div class="filter-summary" id="diskSummaryPills"></div>
@@ -515,12 +568,12 @@
           <p class="muted">三级预警：<code>0x01</code> 正常（0~80%）、<code>0x02</code> 警告（80~90%）、<code>0x03</code> 紧急（90~100%）。部分主控在 <code>life_time</code> 超限后仍可能报告正常，请优先参考磨损曲线。</p>
         </article>
         <article class="explain-item">
-          <h3>剩余可用时长实时推算</h3>
-          <p class="muted">以标称容量乘以所选 P/E 倍率（<code>500× / 1000× / 3000×</code>）并扣除当前磨损比例得到剩余理论额度，结合 24h 窗口基准写入量与当前瞬时写入速率加权实时调整，仅供运维趋势参考。</p>
+          <h3>长期日均寿命预估</h3>
+          <p class="muted">系统按自然日持久化记录真实写入量，主预估优先采用近 7 天/30 天稳健日均（过滤单日极端备份尖峰），不再随瞬时写入剧烈跳动；持续监测跨过真实磨损档位后还可自动实测校准。</p>
         </article>
         <article class="explain-item">
-          <h3>硬件 SMART 与只读安全机制</h3>
-          <p class="muted">工具只读挂载 <code>/sys</code> 与 <code>/proc</code>，对机械盘启用休眠避让（<code>-n standby</code>）不唤醒待机磁盘。无 <code>privileged</code> 时仍展示盘符容量与实时读写速率；全部信息均不作售后或专业鉴定证据。</p>
+          <h3>硬件 SMART、寿命评估与只读安全</h3>
+          <p class="muted">NVMe / SATA 固态盘结合已用寿命百分比与累计写入推算剩余服役时间；机械盘侧重服役龄、磁头加载（C1）与近 7 天坏道增量监测（不臆造年份），默认开启休眠避让（<code>-n standby</code>）。</p>
         </article>
       </div>
     </div>
@@ -608,8 +661,234 @@
   </div>
 </dialog>
 
+<!-- 服务端参数与阈值设置弹窗 -->
+<dialog class="settings-dialog" id="settingsModal" aria-labelledby="settingsTitle" closedby="any">
+  <div class="modal-card settings-card">
+    <form method="dialog" class="modal-close-form">
+      <button class="modal-close" type="submit" aria-label="关闭设置弹窗">✕</button>
+    </form>
+    <div class="modal-head-stack">
+      <h2 class="modal-title" id="settingsTitle">面板参数与阈值设置</h2>
+      <p class="modal-sub">配置保存至 NAS 持久化目录 <code>/data/settings.json</code>，跨设备自动同步。</p>
+    </div>
+
+    <form id="settingsForm" class="settings-form">
+      <div class="settings-section">
+        <span class="settings-group-title">寿命与写入参考</span>
+        <label class="setting-row" for="setEndurance">
+          <span class="setting-label">
+            <strong>eMMC 默认耐写基准</strong>
+            <small>未触发实测磨损校准前用于推算理论可写总额</small>
+          </span>
+          <select id="setEndurance" class="setting-input">
+            <option value="500">500× TLC 颗粒</option>
+            <option value="1000">1000× 标准基准</option>
+            <option value="3000">3000× MLC 颗粒</option>
+          </select>
+        </label>
+
+        <label class="setting-row" for="setSpikeMult">
+          <span class="setting-label">
+            <strong>异常高写日尖峰倍率</strong>
+            <small>单日写入超过 30 天均值该倍数时在柱状图高亮标黄</small>
+          </span>
+          <input id="setSpikeMult" class="setting-input num" type="number" min="1.5" max="10" step="0.5" value="2.5">
+        </label>
+
+        <label class="setting-row" for="setDailyWarnGB">
+          <span class="setting-label">
+            <strong>单日高写提示线（GB/天）</strong>
+            <small>单日写入达到该值也会在柱状图提示排查原因</small>
+          </span>
+          <input id="setDailyWarnGB" class="setting-input num" type="number" min="1" max="2000" step="1" value="20">
+        </label>
+      </div>
+
+      <div class="settings-section">
+        <span class="settings-group-title">物理硬盘体检</span>
+        <label class="setting-row" for="setTempHDD">
+          <span class="setting-label">
+            <strong>机械 / SATA 盘高温关注线（°C）</strong>
+            <small>超过该温度标记关注，高于此值 +10°C 标记高危</small>
+          </span>
+          <input id="setTempHDD" class="setting-input num" type="number" min="35" max="70" step="1" value="52">
+        </label>
+
+        <label class="setting-row" for="setTempNVMe">
+          <span class="setting-label">
+            <strong>NVMe 固态盘高温关注线（°C）</strong>
+            <small>超过该温度标记关注，高于此值 +10°C 标记高危</small>
+          </span>
+          <input id="setTempNVMe" class="setting-input num" type="number" min="45" max="85" step="1" value="65">
+        </label>
+
+        <label class="setting-row switch-row" for="setStandby">
+          <span class="setting-label">
+            <strong>机械盘休眠避让（-n standby）</strong>
+            <small>开启后跳过正在休眠的机械硬盘，避免频繁唤醒盘体</small>
+          </span>
+          <input id="setStandby" class="native-switch" type="checkbox" switch checked>
+        </label>
+      </div>
+
+      <div class="settings-section">
+        <span class="settings-group-title">数据保存与轻量化运行</span>
+        <label class="setting-row" for="setRetentionDays">
+          <span class="setting-label">
+            <strong>历史监测数据保存时长</strong>
+            <small>统一控制 eMMC 磨损、全盘每日写入及物理盘 SMART 快照保留天数，超期自动裁剪</small>
+          </span>
+          <select id="setRetentionDays" class="setting-input">
+            <option value="30">30 天</option>
+            <option value="90">90 天</option>
+            <option value="180" selected>180 天（推荐）</option>
+            <option value="365">365 天（1 年）</option>
+          </select>
+        </label>
+
+        <label class="setting-row" for="setFlushMin">
+          <span class="setting-label">
+            <strong>历史落盘合并周期</strong>
+            <small>减少工具自身写盘频次；容器优雅停止时会自动强制落盘不丢数</small>
+          </span>
+          <select id="setFlushMin" class="setting-input">
+            <option value="5" selected>每 5 分钟</option>
+            <option value="15">每 15 分钟</option>
+            <option value="30">每 30 分钟</option>
+          </select>
+        </label>
+
+        <label class="setting-row switch-row" for="setIdlePowerSave">
+          <span class="setting-label">
+            <strong>无人访问自动降频省电</strong>
+            <small>关闭页面超 30 秒自动暂停进程扫描与高频曲线，防空转耗电和内存堆积</small>
+          </span>
+          <input id="setIdlePowerSave" class="native-switch" type="checkbox" switch checked>
+        </label>
+
+        <label class="setting-row switch-row" for="setEnableProcessIO">
+          <span class="setting-label">
+            <strong>开启进程写入排行追踪（iotop）</strong>
+            <small>用于揪出写盘最多的进程/容器及活跃文件；超低配 ARM 机型可按需关闭</small>
+          </span>
+          <input id="setEnableProcessIO" class="native-switch" type="checkbox" switch checked>
+        </label>
+
+        <label class="setting-row switch-row" for="setQuietAccessLog">
+          <span class="setting-label">
+            <strong>静默常规轮询访问日志</strong>
+            <small>仅记录异常报错与关键操作，避免 Docker 容器日志刷写磨损系统盘</small>
+          </span>
+          <input id="setQuietAccessLog" class="native-switch" type="checkbox" switch checked>
+        </label>
+      </div>
+
+      <div class="settings-section">
+        <span class="settings-group-title">脱敏体检报告默认选项</span>
+        <label class="setting-row switch-row" for="setMaskHost">
+          <span class="setting-label">
+            <strong>默认隐藏 NAS 主机名</strong>
+            <small>生成分享海报与文本报告时自动隐去设备主机名</small>
+          </span>
+          <input id="setMaskHost" class="native-switch" type="checkbox" switch checked>
+        </label>
+
+        <label class="setting-row switch-row" for="setMaskModel">
+          <span class="setting-label">
+            <strong>隐藏硬盘型号尾段编号</strong>
+            <small>适合发公开论坛求助时进一步减少硬件指纹暴露</small>
+          </span>
+          <input id="setMaskModel" class="native-switch" type="checkbox" switch>
+        </label>
+      </div>
+
+      <div class="runtime-diag-box" id="runtimeDiagBox">
+        <div class="runtime-diag-top">
+          <span class="runtime-diag-title">轻量运行自检</span>
+          <button class="icon-mini-btn" type="button" id="pruneNowBtn" title="立即按保存时长裁剪过期数据并释放内存">立即清理过期数据</button>
+        </div>
+        <div class="runtime-diag-stats" id="runtimeDiagStats">读取程序占用中…</div>
+      </div>
+
+      <div class="settings-foot">
+        <span class="settings-status" id="settingsStatus" role="status"></span>
+        <div class="settings-actions">
+          <button class="hdr-btn" type="button" id="settingsResetBtn">恢复默认</button>
+          <button class="primary-btn" type="submit" id="settingsSaveBtn">保存配置</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- 一键导出脱敏体检报告 & 手机长图海报弹窗 -->
+<dialog class="report-dialog" id="reportModal" aria-labelledby="reportTitle" closedby="any">
+  <div class="modal-card report-card">
+    <form method="dialog" class="modal-close-form">
+      <button class="modal-close" type="submit" aria-label="关闭体检报告弹窗">✕</button>
+    </form>
+
+    <div class="modal-head-stack">
+      <h2 class="modal-title" id="reportTitle">脱敏硬件体检报告</h2>
+      <p class="modal-sub">已自动隐去内网 IP、个人账号/手机号路径与磁盘序列号，适合发朋友圈、群聊或论坛求助。</p>
+    </div>
+
+    <div class="report-toolbar">
+      <div class="seg-group" role="tablist" aria-label="报告导出形式">
+        <button class="seg-btn" type="button" role="tab" id="reportTabPoster" data-report-tab="poster" aria-selected="true" aria-pressed="true">手机长图海报</button>
+        <button class="seg-btn" type="button" role="tab" id="reportTabText" data-report-tab="text" aria-selected="false" aria-pressed="false">Markdown / JSON</button>
+      </div>
+
+      <div class="report-options">
+        <div class="seg-group" id="posterThemeGroup" role="group" aria-label="海报配色主题">
+          <button class="seg-btn" type="button" data-poster-theme="obsidian" aria-pressed="true">黑金典藏</button>
+          <button class="seg-btn" type="button" data-poster-theme="ceramic" aria-pressed="false">瓷白画报</button>
+        </div>
+        <label class="inline-switch-label" for="reportMaskHostCheck">
+          <input id="reportMaskHostCheck" class="native-switch sm" type="checkbox" switch checked>
+          <span>隐藏主机名</span>
+        </label>
+        <label class="inline-switch-label" for="reportMaskModelCheck">
+          <input id="reportMaskModelCheck" class="native-switch sm" type="checkbox" switch>
+          <span>隐藏型号尾号</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- 视图 1：手机长图海报预览与下载 -->
+    <div id="reportPosterPane" class="report-pane">
+      <div class="poster-stage" id="posterStage">
+        <div class="poster-phone-frame">
+          <canvas id="reportPosterCanvas" class="poster-canvas" aria-label="NAS 硬件健康体检手机长图海报预览"></canvas>
+        </div>
+      </div>
+      <div class="report-action-bar">
+        <span class="report-feedback" id="posterFeedback" role="status"></span>
+        <div class="report-action-btns">
+          <button class="hdr-btn" type="button" id="copyPosterImgBtn">复制海报图片</button>
+          <button class="primary-btn" type="button" id="downloadPosterPngBtn">保存高清手机长图 PNG</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 视图 2：脱敏 Markdown & JSON -->
+    <div id="reportTextPane" class="report-pane" hidden>
+      <pre class="report-pre"><code id="reportMarkdownCode">正在生成脱敏体检报告…</code></pre>
+      <div class="report-action-bar">
+        <span class="report-feedback" id="textCopyFeedback" role="status"></span>
+        <div class="report-action-btns">
+          <button class="hdr-btn" type="button" id="downloadReportJsonBtn">下载脱敏 JSON</button>
+          <button class="hdr-btn" type="button" id="downloadReportMdBtn">下载 Markdown</button>
+          <button class="primary-btn" type="button" id="copyReportMdBtn">一键复制 Markdown</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
 <div class="chart-tooltip" id="chartTooltip" role="tooltip" hidden></div>
 
+<script src="assets/js/report-poster.js"></script>
 <script src="assets/js/app.js"></script>
 </body>
 </html>

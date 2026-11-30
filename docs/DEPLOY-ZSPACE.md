@@ -20,9 +20,11 @@
 ```yaml
 services:
   nasvital:
-    image: registry-1.docker.io/666uos/nasvital:latest
+    # 务必写 666uos/nasvital:latest，不要加 registry-1.docker.io/ 前缀，否则会绕过极空间内置加速源导致拉取失败
+    image: 666uos/nasvital:latest
     container_name: NasVital
-    restart: always
+    # 首次调试可先写 "no" 避免异常循环重启，正常使用后可改为 unless-stopped 随 NAS 自启
+    restart: unless-stopped
     network_mode: bridge
     pid: host
     ports:
@@ -42,7 +44,7 @@ services:
 - **无需挂载 `/sys` 或 `/proc`**：极空间 Compose 表单安全校验会拦截 `/sys` 挂载路径；容器默认已具备只读内核视图，程序会自动回退读取。
 - **`15688` 端口冲突时**：仅修改冒号左侧数字，右侧 `5000` 保持不变。
 - **`privileged: true` 为可选项**：开启后可读取 NVMe / SATA 硬盘 SMART 详情（对机械盘默认带 `-n standby` 不唤醒休眠盘）；删掉此行也能完整监控 eMMC、主机负载与硬盘基础容量及读写速率。
-- 若拉取镜像较慢，可将 `image` 改为 `666uos/nasvital:latest` 走 NAS 已配置的镜像加速源。
+- **拉取失败 `connection refused` 排查**：切勿在 `image:` 前拼接 `registry-1.docker.io/`（Docker 会把完整域名视为独立仓库而跳过极空间自带加速源，国内无代理环境必定连接被拒）；直接写 `666uos/nasvital:latest` 即可走内置加速源。
 
 ## 3. 打开面板并确认使用声明
 

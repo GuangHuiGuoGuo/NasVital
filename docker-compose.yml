@@ -4,9 +4,11 @@
 # 3. Linux 容器默认自带 /sys 与 /proc 视图，程序自动只读采集；pid: host 用于在 bridge 模式下读取宿主机真实网卡吞吐
 services:
   nasvital:
-    image: registry-1.docker.io/666uos/nasvital:latest
+    # 直接写 666uos/nasvital:latest（不要加 registry-1.docker.io/ 前缀，否则会绕过极空间/飞牛等 NAS 内置的镜像加速源）
+    image: 666uos/nasvital:latest
     container_name: NasVital
-    restart: always
+    # 如需开机自启保持 unless-stopped；若首次部署排障担心异常循环重启，可按极空间建议先设为 "no"
+    restart: unless-stopped
     network_mode: bridge
     pid: host
     ports:
@@ -22,3 +24,9 @@ services:
     # 开启后可读取磁盘 SMART 信息（NVMe 寿命/温度/通电时长/坏道数），CPU/内存/网络/温度不受影响、默认即可用。
     # 如果你的 NAS 不支持特权模式，删掉下面这一行也没关系，SMART 部分会降级展示基础容量与实时读写速率。
     privileged: true
+    # 可选（推荐标准 Docker CLI 用户开启，限制容器 stdout 日志体积上限）：
+    # logging:
+    #   driver: json-file
+    #   options:
+    #     max-size: "5m"
+    #     max-file: "2"

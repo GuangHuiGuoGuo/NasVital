@@ -6,12 +6,12 @@
 
 ## 核心能力
 
-- **eMMC 系统盘寿命驾驶舱**：解析 `/sys/block/mmcblk*/device/life_time`（SLC `Type A` 与主存 `Type B`）与 `pre_eol_info` 预寿命状态，直观呈现剩余健康比例与高危冲突提示。
-- **剩余可用时长动态推算**：结合当前瞬时写入速率、累计 24 小时日均写入量及可选耐写倍率基准（`500× TLC / 1000× 标准 / 3000× MLC`）实时动态调节理论剩余可用时长。
-- **实时写入曲线与热点分区排查**：秒级刷新整盘及各分区写入速率（B/s）、IOPS 曲线与 DWPD（24h 全盘写入倍数），自动标注热点写入分区，快速定位异常狂写日志的容器或服务。
-- **独立主机实时负载监控**：无阻塞采集 CPU 总占用 / User / Sys / IOWait%、Load Average（1m / 5m / 15m）、运行时长、内存缓存与 Swap、宿主机物理网卡上下行吞吐，以及 `thermal_zone` / `hwmon` 温感与风扇转速（RPM）。
-- **独立物理磁盘 SMART 体检**：支持 NVMe SSD（已用寿命%、备用块%、累计写入 TBW、媒体错误）与 SATA HDD/SSD（`05` 重映射、`C5` 待映射、`C6` 不可纠正坏道、温度、通电时长与实时读写 I/O），机械盘默认启用 `-n standby` 避让休眠盘，无特权模式时平滑降级展示容量与实时读写。
-- **长期磨损追踪与深浅主题**：90 天每日状态热力图、12 个月磨损档位统计、健康事件流，内置 4 套高对比度深浅配色主题（黑金香槟 / 轻简青绿 × 深色 / 浅色）。
+- **eMMC 系统盘健康与长期稳健预估**：解析 `/sys/block/mmcblk*/device/life_time`（高速缓存 `Type A` 与主存 `Type B`）与 `pre_eol_info`，并按自然日持久化所有块设备写入统计（`/data/daily_io.json`），基于近 7/30 天稳健日均推算剩余可用时长（越测越准、不随瞬时写入乱跳），支持跨完整档位跃迁的实测磨损校准与 `30/90/180/365 天` 每日/按周写入走势（可切换查看系统盘或任意物理盘，自动标注异常高写尖峰）。
+- **写入元凶定位（分区挂载 + 进程 Top 10 + 活跃文件）**：自动把底层分区翻译为可读挂载目录（如 `/var/log`、`/overlay`），实时追踪写入速度最快的 Top 10 进程/容器，并展示 Top 3 热点进程当前正在以写模式打开的文件路径。
+- **独立主机实时负载监控**：只读采集 CPU 总占用 / 用户态 / 系统 / 磁盘等待占比、系统排队负荷（含核数压力翻译）、运行时长、内存文件缓存与交换区、宿主机物理网卡上下行吞吐，以及主板温感与风扇转速（RPM）。
+- **独立物理磁盘 SMART 体检与分介质寿命评估**：NVMe / SATA 固态盘支持结合已用寿命百分比与累计写入推算剩余服役时长与总耐写 TBW；机械硬盘展示服役时长（含折算年份与精确通电小时数）、启停/磁头加载计数（`04/0C/C1`）、坏扇区（`05/C5/C6/C7`）及近 7 天坏道增量监测（`/data/disk_smart_daily.json`），默认开启 `-n standby` 避让休眠盘，并支持一键查看单盘长期日写入趋势。
+- **极致轻量化、服务端配置中心与一键脱敏体检海报**：固定内存窗口（长期常驻堆内存约 `1~3 MB`）、无人浏览自动省电降频与默认静默轮询日志；支持在页面内持久化配置数据保留时长（`30/90/180/365 天`）、落盘合并周期、各项阈值与休眠策略（`/data/settings.json`）并查看实时轻量运行自检；一键导出自动脱敏（隐去 IP、账号手机号路径与序列号）的 **黑金典藏 / 瓷白画报手机长图海报 PNG** 及 Markdown / JSON 诊断报告。
+- **长期磨损日历与深浅主题**：90 天每日状态热力图、12 个月磨损档位统计、健康事件流，内置 4 套高对比度深浅配色主题（黑金香槟 / 轻简青绿 × 深色 / 浅色）。
 
 ## 快速部署（Docker Compose）
 
@@ -22,9 +22,11 @@
 ```yaml
 services:
   nasvital:
-    image: registry-1.docker.io/666uos/nasvital:latest
+    # 不要加 registry-1.docker.io/ 前缀，避免绕过 NAS 内置镜像加速源
+    image: 666uos/nasvital:latest
     container_name: NasVital
-    restart: always
+    # 首次调试可暂改为 "no" 避免异常循环重启，确认稳定后改为 unless-stopped 实现开机自启
+    restart: unless-stopped
     network_mode: bridge
     pid: host
     ports:
@@ -42,14 +44,14 @@ services:
 启动后在同一局域网浏览器访问：`http://你的NAS局域网IP:15688`
 
 > - **无需手动挂载 `/sys` 或 `/proc`**：Linux 容器默认自带只读内核视图，程序会自动读取；避免部分 NAS（如极空间）Compose 表单拦截 `/sys` 挂载路径。
-> - **`pid: host`**：用于在 `bridge` 网络模式下读取宿主机物理网卡实时上下行吞吐。
+> - **`pid: host`**：用于在 `bridge` 网络模式下读取宿主机物理网卡实时上下行吞吐及活跃写入进程。
 > - **`privileged: true`（可选）**：仅用于允许容器内 `smartctl` 读取 NVMe / SATA 硬盘 SMART 详情；若不希望开启特权模式，删掉此行即可，其余监控功能与盘级实时读写不受影响。
 > - 极空间图形化图文步骤详见 [极空间 Docker Compose 部署说明](docs/DEPLOY-ZSPACE.md)。
 
 ## 端口或镜像拉取调整
 
 - **端口冲突**：将 `"15688:5000"` 冒号左侧的 `15688` 改为任意空闲端口，右侧 `5000` 保持不变。
-- **镜像加速**：如拉取 `registry-1.docker.io` 较慢，可将 `image` 改为 `666uos/nasvital:latest` 走 NAS 已配置的镜像加速源。
+- **拉取报错 `registry-1.docker.io ... connection refused`**：请确认 `image:` 写的是 `666uos/nasvital:latest`（**不要带 `registry-1.docker.io/` 前缀**），加了前缀会导致 Docker 绕过极空间等 NAS 内置的国内镜像加速源而直连海外节点失败。若仍拉取超时，请在 NAS Docker 设置中检查加速源或代理配置。
 
 ## 本地开发与构建
 
@@ -65,7 +67,7 @@ go build -o emmcguard ./cmd/emmcguard
 
 # 多架构 Docker 镜像构建
 docker buildx build --platform linux/amd64,linux/arm64 \
-  --build-arg VERSION=0.2.1 -t yourname/nasvital:latest --push .
+  --build-arg VERSION=0.3.0 -t yourname/nasvital:latest --push .
 ```
 
 ## 技术原理简述

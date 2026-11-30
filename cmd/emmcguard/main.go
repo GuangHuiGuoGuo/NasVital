@@ -4,17 +4,20 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"emmcguard/internal/server"
 	webui "emmcguard/web"
 )
 
-var version = "dev"
+var version = "0.3.0-dev"
 
 func main() {
 	listen := flag.String("listen", envOr("EMMCGUARD_LISTEN", ":5000"), "监听地址")
@@ -44,9 +47,23 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化失败：%v", err)
 	}
+
+	// 监听 SIGINT/SIGTERM 信号，容器停止前优雅刷盘保存当日累计写入记录
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		sig := <-sigCh
+		log.Printf("收到退出信号 %v，正在刷盘保存历史统计并优雅退出…", sig)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+	}()
+
 	if err := srv.Run(); err != nil {
+		srv.Close()
 		log.Fatalf("服务退出：%v", err)
 	}
+	srv.Close()
 }
 
 func envOr(key, def string) string {

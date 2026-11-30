@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,5 +149,138 @@ func TestHandleSystemDemoPayload(t *testing.T) {
 	}
 	if !payload.Network.Available || len(payload.Disks) < 3 || len(payload.Series) < 60 {
 		t.Fatalf("expected network, >=3 disks, >=60 series points, got disks=%d series=%d", len(payload.Disks), len(payload.Series))
+	}
+}
+
+func TestV030EndpointsDailyIOWritersSettingsReport(t *testing.T) {
+	s := newTestServer(t)
+
+	// 1. /api/daily-io
+	dioReq := httptest.NewRequest(http.MethodGet, "/api/daily-io?device="+url.QueryEscape("mmcblk0（演示数据）")+"&days=30", nil)
+	dioRec := httptest.NewRecorder()
+	s.handleDailyIO(dioRec, dioReq)
+	if dioRec.Code != http.StatusOK {
+		t.Fatalf("daily-io status = %d", dioRec.Code)
+	}
+	var dioResp struct {
+		TrackedDays      int     `json:"tracked_days"`
+		StableDailyBytes float64 `json:"stable_daily_bytes"`
+		Confidence       string  `json:"confidence"`
+		Days             []any   `json:"days"`
+	}
+	if err := json.Unmarshal(dioRec.Body.Bytes(), &dioResp); err != nil {
+		t.Fatalf("decode daily-io: %v", err)
+	}
+	if dioResp.TrackedDays < 20 || dioResp.StableDailyBytes <= 0 || dioResp.Confidence != "high" || len(dioResp.Days) != 30 {
+		t.Fatalf("unexpected daily-io summary: %+v", dioResp)
+	}
+
+	// 2. /api/writers
+	wReq := httptest.NewRequest(http.MethodGet, "/api/writers", nil)
+	wRec := httptest.NewRecorder()
+	s.handleWriters(wRec, wReq)
+	if wRec.Code != http.StatusOK {
+		t.Fatalf("writers status = %d", wRec.Code)
+	}
+	var wResp struct {
+		Available bool `json:"available"`
+		Writers   []struct {
+			Name        string   `json:"name"`
+			ActiveFiles []string `json:"active_files"`
+		} `json:"writers"`
+	}
+	if err := json.Unmarshal(wRec.Body.Bytes(), &wResp); err != nil {
+		t.Fatalf("decode writers: %v", err)
+	}
+	if !wResp.Available || len(wResp.Writers) < 3 || len(wResp.Writers[0].ActiveFiles) == 0 {
+		t.Fatalf("unexpected writers payload: %+v", wResp)
+	}
+
+	// 3. /api/settings GET & POST
+	postBody := strings.NewReader(`{"endurance_factor":3000,"temp_warn_hdd":50,"respect_standby":false}`)
+	stPost := httptest.NewRequest(http.MethodPost, "/api/settings", postBody)
+	stRec := httptest.NewRecorder()
+	s.handleSettings(stRec, stPost)
+	if stRec.Code != http.StatusOK {
+		t.Fatalf("settings POST status = %d", stRec.Code)
+	}
+	stGet := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	stRec2 := httptest.NewRecorder()
+	s.handleSettings(stRec2, stGet)
+	if !strings.Contains(stRec2.Body.String(), `"endurance_factor":3000`) {
+		t.Fatalf("expected persisted endurance_factor=3000, got %s", stRec2.Body.String())
+	}
+
+	// 4. /api/report & sanitization
+	repReq := httptest.NewRequest(http.MethodGet, "/api/report?mask_model=1", nil)
+	repRec := httptest.NewRecorder()
+	s.handleReport(repRec, repReq)
+	if repRec.Code != http.StatusOK {
+		t.Fatalf("report status = %d", repRec.Code)
+	}
+	var rep SanitizedReport
+	if err := json.Unmarshal(repRec.Body.Bytes(), &rep); err != nil {
+		t.Fatalf("decode report: %v", err)
+	}
+	if len(rep.EMMC) == 0 || len(rep.Disks) == 0 || len(rep.TopWriters) == 0 || rep.DailyIO.TrackedDays < 20 {
+		t.Fatalf("incomplete report: emmc=%d disks=%d writers=%d tracked=%d", len(rep.EMMC), len(rep.Disks), len(rep.TopWriters), rep.DailyIO.TrackedDays)
+	}
+	if sanitized := sanitizeText("IP 192.168.1.20 /tmp/zfsv3/nvme12/13800138000/data Z999000012345"); strings.Contains(sanitized, "13800138000") || strings.Contains(sanitized, "192.168.1.20") || strings.Contains(sanitized, "Z999000012345") {
+		t.Fatalf("sanitizeText leaked PII: %q", sanitized)
+	}
+
+	// 5. Physical disk multi-month daily-io (/dev/nvme0n1 & days=180)
+	nvmeReq := httptest.NewRequest(http.MethodGet, "/api/daily-io?device=/dev/nvme0n1&days=180", nil)
+	nvmeRec := httptest.NewRecorder()
+	s.handleDailyIO(nvmeRec, nvmeReq)
+	if nvmeRec.Code != http.StatusOK {
+		t.Fatalf("nvme daily-io status = %d", nvmeRec.Code)
+	}
+	var nvmeDio struct {
+		TrackedDays int   `json:"tracked_days"`
+		Days        []any `json:"days"`
+	}
+	if err := json.Unmarshal(nvmeRec.Body.Bytes(), &nvmeDio); err != nil {
+		t.Fatalf("decode nvme daily-io: %v", err)
+	}
+	if nvmeDio.TrackedDays < 150 || len(nvmeDio.Days) != 180 {
+		t.Fatalf("expected 180-day seeded nvme daily-io, got tracked=%d len=%d", nvmeDio.TrackedDays, len(nvmeDio.Days))
+	}
+
+	// 6. /api/runtime & /api/maintenance/prune & retention shrink + enable_process_io=false
+	rtReq := httptest.NewRequest(http.MethodGet, "/api/runtime", nil)
+	rtRec := httptest.NewRecorder()
+	s.handleRuntime(rtRec, rtReq)
+	if rtRec.Code != http.StatusOK || !strings.Contains(rtRec.Body.String(), `"heap_alloc_bytes"`) {
+		t.Fatalf("unexpected runtime response: code=%d body=%s", rtRec.Code, rtRec.Body.String())
+	}
+
+	pruneReq := httptest.NewRequest(http.MethodPost, "/api/maintenance/prune", nil)
+	pruneRec := httptest.NewRecorder()
+	s.handleMaintenancePrune(pruneRec, pruneReq)
+	if pruneRec.Code != http.StatusOK {
+		t.Fatalf("prune status = %d", pruneRec.Code)
+	}
+
+	offBody := strings.NewReader(`{"retention_days":90,"flush_interval_min":15,"enable_process_io":false,"idle_power_save":true,"quiet_access_log":true}`)
+	offPost := httptest.NewRequest(http.MethodPost, "/api/settings", offBody)
+	offRec := httptest.NewRecorder()
+	s.handleSettings(offRec, offPost)
+	if offRec.Code != http.StatusOK || !strings.Contains(offRec.Body.String(), `"retention_days":90`) {
+		t.Fatalf("settings retention save failed: %s", offRec.Body.String())
+	}
+	wOffRec := httptest.NewRecorder()
+	s.handleWriters(wOffRec, httptest.NewRequest(http.MethodGet, "/api/writers", nil))
+	if !strings.Contains(wOffRec.Body.String(), `"available":false`) {
+		t.Fatalf("expected writers disabled when enable_process_io=false, got %s", wOffRec.Body.String())
+	}
+}
+
+func TestDiffUint64NoUnderflow(t *testing.T) {
+	if got := diffUint64(100, 200); got != 0 {
+		t.Fatalf("expected 0 on counter wrap/reboot, got %d", got)
+	}
+	if got := diffUint64(500, 120); got != 380 {
+		t.Fatalf("expected 380, got %d", got)
 	}
 }

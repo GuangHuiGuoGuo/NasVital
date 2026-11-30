@@ -121,6 +121,9 @@ func TestParseSmartJSON_NVMeAndSATA(t *testing.T) {
 	if nvme.UsedPercent == nil || *nvme.UsedPercent != 12 || nvme.AvailableSpare == nil || *nvme.AvailableSpare != 100 {
 		t.Fatalf("unexpected nvme wear fields: %+v", nvme)
 	}
+	if nvme.EstRemainDays == nil || *nvme.EstRemainDays <= 0 || nvme.EstTotalTBW == nil || *nvme.EstTotalTBW <= 0 {
+		t.Fatalf("expected NVMe lifespan estimate and TBW, got remain=%v tbw=%v", nvme.EstRemainDays, nvme.EstTotalTBW)
+	}
 
 	sataWarnRaw := []byte(`{
 		"model_name": "WDC WD40EFZX-68AWUN0",
@@ -131,8 +134,12 @@ func TestParseSmartJSON_NVMeAndSATA(t *testing.T) {
 		"power_on_time": { "hours": 15000 },
 		"ata_smart_attributes": {
 			"table": [
+				{ "id": 4, "name": "Start_Stop_Count", "value": 100, "raw": { "value": 520 } },
 				{ "id": 5, "name": "Reallocated_Sector_Ct", "value": 100, "raw": { "value": 3 } },
-				{ "id": 197, "name": "Current_Pending_Sector", "value": 100, "raw": { "value": 1 } }
+				{ "id": 12, "name": "Power_Cycle_Count", "value": 100, "raw": { "value": 98 } },
+				{ "id": 193, "name": "Load_Cycle_Count", "value": 100, "raw": { "value": 12800 } },
+				{ "id": 197, "name": "Current_Pending_Sector", "value": 100, "raw": { "value": 1 } },
+				{ "id": 199, "name": "UDMA_CRC_Error_Count", "value": 200, "raw": { "value": 2 } }
 			]
 		}
 	}`)
@@ -142,6 +149,12 @@ func TestParseSmartJSON_NVMeAndSATA(t *testing.T) {
 	}
 	if hdd.Kind != "HDD" || hdd.RPM != 5400 || hdd.HealthLevel != "warn" || hdd.ReallocatedSectorCt != 3 || hdd.PendingSectorCt != 1 {
 		t.Fatalf("unexpected sata hdd warn fields: %+v", hdd)
+	}
+	if hdd.StartStopCount != 520 || hdd.PowerCycleCount != 98 || hdd.LoadCycleCount != 12800 || hdd.UDMACRCErrorCt != 2 {
+		t.Fatalf("expected HDD spin/load/CRC counters, got %+v", hdd)
+	}
+	if hdd.EstRemainDays != nil || hdd.LifespanSummary == "" {
+		t.Fatalf("HDD must not fabricate EstRemainDays and should expose service age summary, got %+v", hdd)
 	}
 
 	standbyRaw := []byte(`{

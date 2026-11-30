@@ -147,6 +147,16 @@ func (h *History) Recent(device string, window time.Duration) []Sample {
 	return out
 }
 
+// SetRetain 动态更新历史样本保留时长（用于页面设置实时生效）。
+func (h *History) SetRetain(retain time.Duration) {
+	if retain <= 0 {
+		return
+	}
+	h.mu.Lock()
+	h.retain = retain
+	h.mu.Unlock()
+}
+
 // Prune 清理内存与文件中早于 retain 期限的样本；建议每天调用一次，避免文件无限增长。
 func (h *History) Prune() error {
 	h.mu.Lock()

@@ -48,6 +48,8 @@
     refreshSelect: document.getElementById("refreshSelect"),
     refreshFace: document.getElementById("refreshFace"),
     scanBtn: document.getElementById("scanBtn"),
+    reportBtn: document.getElementById("reportBtn"),
+    settingsBtn: document.getElementById("settingsBtn"),
     themeBtn: document.getElementById("themeBtn"),
     themePanel: document.getElementById("themePanel"),
     navScroller: document.getElementById("navScroller"),
@@ -61,8 +63,10 @@
     enduranceFace: document.getElementById("enduranceFace"),
     lifespanDevTag: document.getElementById("lifespanDevTag"),
     lifespanRingHost: document.getElementById("lifespanRingHost"),
+    lifespanBasisKicker: document.getElementById("lifespanBasisKicker"),
     lifespanRemainTime: document.getElementById("lifespanRemainTime"),
     lifespanAdjustBadge: document.getElementById("lifespanAdjustBadge"),
+    lifespanInstantHint: document.getElementById("lifespanInstantHint"),
     lifespanRateVal: document.getElementById("lifespanRateVal"),
     lifespanInstantVs24h: document.getElementById("lifespanInstantVs24h"),
     lifespanBudgetVal: document.getElementById("lifespanBudgetVal"),
@@ -96,6 +100,19 @@
 
     partTopHint: document.getElementById("partTopHint"),
     partCompareHost: document.getElementById("partCompareHost"),
+
+    dailyIoTitle: document.getElementById("dailyIoTitle"),
+    dailyIoBadge: document.getElementById("dailyIoBadge"),
+    dailyIoDeviceSelect: document.getElementById("dailyIoDeviceSelect"),
+    dailyIoAvgPill: document.getElementById("dailyIoAvgPill"),
+    dailyIoTableBtn: document.getElementById("dailyIoTableBtn"),
+    dailyIoChartHost: document.getElementById("dailyIoChartHost"),
+    dailyIoFoot: document.getElementById("dailyIoFoot"),
+    dailyIoTableWrap: document.getElementById("dailyIoTableWrap"),
+
+    writersBadge: document.getElementById("writersBadge"),
+    writersSubHint: document.getElementById("writersSubHint"),
+    writersListHost: document.getElementById("writersListHost"),
 
     wearWindowBadge: document.getElementById("wearWindowBadge"),
     wearChartHost: document.getElementById("wearChartHost"),
@@ -159,6 +176,41 @@
     consentAgreeCheck: document.getElementById("consentAgreeCheck"),
     consentErrorMsg: document.getElementById("consentErrorMsg"),
     consentConfirmBtn: document.getElementById("consentConfirmBtn"),
+    settingsModal: document.getElementById("settingsModal"),
+    settingsForm: document.getElementById("settingsForm"),
+    setEndurance: document.getElementById("setEndurance"),
+    setSpikeMult: document.getElementById("setSpikeMult"),
+    setDailyWarnGB: document.getElementById("setDailyWarnGB"),
+    setTempHDD: document.getElementById("setTempHDD"),
+    setTempNVMe: document.getElementById("setTempNVMe"),
+    setStandby: document.getElementById("setStandby"),
+    setRetentionDays: document.getElementById("setRetentionDays"),
+    setFlushMin: document.getElementById("setFlushMin"),
+    setIdlePowerSave: document.getElementById("setIdlePowerSave"),
+    setEnableProcessIO: document.getElementById("setEnableProcessIO"),
+    setQuietAccessLog: document.getElementById("setQuietAccessLog"),
+    setMaskHost: document.getElementById("setMaskHost"),
+    setMaskModel: document.getElementById("setMaskModel"),
+    runtimeDiagStats: document.getElementById("runtimeDiagStats"),
+    pruneNowBtn: document.getElementById("pruneNowBtn"),
+    settingsStatus: document.getElementById("settingsStatus"),
+    settingsResetBtn: document.getElementById("settingsResetBtn"),
+    settingsSaveBtn: document.getElementById("settingsSaveBtn"),
+    reportModal: document.getElementById("reportModal"),
+    reportPosterPane: document.getElementById("reportPosterPane"),
+    reportTextPane: document.getElementById("reportTextPane"),
+    posterThemeGroup: document.getElementById("posterThemeGroup"),
+    reportMaskHostCheck: document.getElementById("reportMaskHostCheck"),
+    reportMaskModelCheck: document.getElementById("reportMaskModelCheck"),
+    reportPosterCanvas: document.getElementById("reportPosterCanvas"),
+    posterFeedback: document.getElementById("posterFeedback"),
+    copyPosterImgBtn: document.getElementById("copyPosterImgBtn"),
+    downloadPosterPngBtn: document.getElementById("downloadPosterPngBtn"),
+    reportMarkdownCode: document.getElementById("reportMarkdownCode"),
+    textCopyFeedback: document.getElementById("textCopyFeedback"),
+    downloadReportJsonBtn: document.getElementById("downloadReportJsonBtn"),
+    downloadReportMdBtn: document.getElementById("downloadReportMdBtn"),
+    copyReportMdBtn: document.getElementById("copyReportMdBtn"),
     chartTooltip: document.getElementById("chartTooltip"),
   };
 
@@ -166,11 +218,30 @@
     liveEnabled: true,
     refreshMs: 5000,
     enduranceFactor: 1000,
+    settings: {
+      endurance_factor: 1000,
+      temp_warn_hdd: 52,
+      temp_warn_nvme: 65,
+      spike_multiplier: 2.5,
+      daily_write_warn_gb: 20,
+      respect_standby: true,
+      retention_days: 180,
+      flush_interval_min: 5,
+      idle_power_save: true,
+      enable_process_io: true,
+      quiet_access_log: true,
+      report_mask_hostname: true,
+      report_mask_model_tail: false,
+    },
     liveTimer: null,
     overall: "unknown",
     generatedAt: null,
     devices: [],
     diskIO: [],
+    dailyIO: null,
+    dailyIoDays: 30,
+    dailyIoDevice: "",
+    writers: null,
     system: null,
     currentDevice: null,
     wearDays: 90,
@@ -179,17 +250,21 @@
     eventScope: "all",
     bpsTableOpen: false,
     iopsTableOpen: false,
+    dailyIoTableOpen: false,
     wearTableOpen: false,
     sysLoadTableOpen: false,
     sysNetTableOpen: false,
     monthlyTableOpen: false,
+    reportTab: "poster",
+    posterTheme: "obsidian",
+    reportData: null,
     consentAccepted: false,
     consentAcceptedAt: "",
     consentMandatory: false,
     isolatedSeries: { bps: null, iops: null, wear: null, sysload: null, sysnet: null },
     activeHoverChart: null,
     historyAbort: null,
-    lastFetch: { health: 0, io: 0, system: 0, history: 0, events: 0 },
+    lastFetch: { health: 0, io: 0, system: 0, writers: 0, history: 0, events: 0 },
   };
 
   // ---------- 基础格式化工具 ----------
@@ -244,16 +319,26 @@
 
   function fmtBytesPerSec(v) {
     if (v == null || Number.isNaN(v)) return "—";
-    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(2) + " MB/s";
-    if (v >= 1024) return (v / 1024).toFixed(1) + " KB/s";
-    return v.toFixed(2).replace(/\.00$/, "") + " B/s";
+    if (v >= 1e9) return (v / 1e9).toFixed(2) + " GB/s";
+    if (v >= 1e6) return (v / 1e6).toFixed(2) + " MB/s";
+    if (v >= 1e3) return (v / 1e3).toFixed(1) + " KB/s";
+    return v.toFixed(1).replace(/\.0$/, "") + " B/s";
+  }
+
+  // 统一使用直观日常单位（KB / MB / GB / TB），避免 MiB / GiB 混用造成普通用户困惑
+  function fmtBytesParts(bytes) {
+    if (bytes == null || Number.isNaN(bytes)) return { num: "—", unit: "" };
+    if (bytes <= 0) return { num: "0", unit: "B" };
+    if (bytes >= 1e12) return { num: (bytes / 1e12).toFixed(2), unit: "TB" };
+    if (bytes >= 1e9) return { num: (bytes / 1e9).toFixed(2), unit: "GB" };
+    if (bytes >= 1e6) return { num: (bytes / 1e6).toFixed(1), unit: "MB" };
+    if (bytes >= 1e3) return { num: (bytes / 1e3).toFixed(1), unit: "KB" };
+    return { num: String(Math.round(bytes)), unit: "B" };
   }
 
   function fmtMiBParts(v) {
     if (v == null || Number.isNaN(v)) return { num: "—", unit: "" };
-    if (v === 0) return { num: "0.00", unit: "B" };
-    if (v >= 1024) return { num: (v / 1024).toFixed(2), unit: "GiB" };
-    return { num: v.toFixed(2), unit: "MiB" };
+    return fmtBytesParts(v * 1024 * 1024);
   }
 
   function fmtMiB(v) {
@@ -263,7 +348,19 @@
 
   function fmtIops(v) {
     if (v == null || Number.isNaN(v)) return "—";
-    return v.toFixed(1) + " io/s";
+    return v.toFixed(1) + " 次/秒";
+  }
+
+  function fmtHoursAsAge(hours) {
+    if (!hours || hours <= 0) return "—";
+    if (hours < 24) return Math.round(hours) + " 小时";
+    const days = Math.floor(hours / 24);
+    if (days < 30) return days + " 天";
+    const years = Math.floor(days / 365);
+    const months = Math.floor((days % 365) / 30);
+    if (years === 0) return months + " 个月";
+    if (months === 0) return years + " 年";
+    return years + " 年 " + months + " 个月";
   }
 
   function levelRank(l) {
@@ -398,7 +495,7 @@
 
   function getTheme() {
     let palette = "gold";
-    let modePref = "dark";
+    let modePref = "auto";
     try {
       const p = localStorage.getItem("eg-palette");
       const m = localStorage.getItem("eg-mode-pref");
@@ -786,7 +883,11 @@
       btn.addEventListener("click", () => {
         const name = btn.getAttribute("data-pick-dev");
         if (name && name !== state.currentDevice) {
+          const prevDev = state.currentDevice;
           state.currentDevice = name;
+          if (!state.dailyIoDevice || state.dailyIoDevice === prevDev) {
+            state.dailyIoDevice = name;
+          }
           state.isolatedSeries = { bps: null, iops: null, wear: null };
           renderAllDeviceViews();
           loadDeviceHistoryAndStats();
@@ -824,9 +925,10 @@
 
   function fmtBytesPerDay(bytesPerDay) {
     if (bytesPerDay == null || Number.isNaN(bytesPerDay) || bytesPerDay <= 0) return "0 B/天";
-    if (bytesPerDay >= 1024 * 1024 * 1024) return (bytesPerDay / (1024 * 1024 * 1024)).toFixed(2) + " GiB/天";
-    if (bytesPerDay >= 1024 * 1024) return (bytesPerDay / (1024 * 1024)).toFixed(1) + " MiB/天";
-    if (bytesPerDay >= 1024) return (bytesPerDay / 1024).toFixed(1) + " KiB/天";
+    if (bytesPerDay >= 1e12) return (bytesPerDay / 1e12).toFixed(2) + " TB/天";
+    if (bytesPerDay >= 1e9) return (bytesPerDay / 1e9).toFixed(2) + " GB/天";
+    if (bytesPerDay >= 1e6) return (bytesPerDay / 1e6).toFixed(1) + " MB/天";
+    if (bytesPerDay >= 1e3) return (bytesPerDay / 1e3).toFixed(1) + " KB/天";
     return Math.round(bytesPerDay) + " B/天";
   }
 
@@ -840,62 +942,78 @@
     return "> 100 年";
   }
 
+  // v0.3.0：主寿命预估完全锚定持久化长期稳定日均（7d/30d 滚动均值或实测档位校准），
+  // 彻底消除瞬时写入尖峰引起的主数字乱跳；瞬时速率退居次要辅助提示。
   function calcRemainingLifespan(dev, disk, enduranceFactor) {
     const worstTyp = Math.max(dev.life_time_typ_a || 0, dev.life_time_typ_b || 0);
     const usedPct = dev.health && dev.health.used_percent >= 0 ? dev.health.used_percent : null;
     const remainPct = worstTyp >= 11 ? 0 : (usedPct != null ? Math.max(0, 100 - usedPct) : null);
     const sizeBytes = Number(dev.size_bytes) || 0;
-    const totalRatedBytes = sizeBytes > 0 ? sizeBytes * enduranceFactor : 0;
     const remainFrac = remainPct != null ? remainPct / 100 : (dev.pre_eol_info === 1 ? 0.5 : null);
-    const remainBytes = (totalRatedBytes > 0 && remainFrac != null) ? totalRatedBytes * remainFrac : null;
+
+    const calibratedTierBytes = Number(disk && disk.calibrated_tier_bytes) || 0;
+    let totalRatedBytes = sizeBytes > 0 ? sizeBytes * enduranceFactor : 0;
+    let remainBytes = (totalRatedBytes > 0 && remainFrac != null) ? totalRatedBytes * remainFrac : null;
+    if (calibratedTierBytes > 0 && worstTyp >= 1 && worstTyp <= 10) {
+      totalRatedBytes = calibratedTierBytes * 10;
+      remainBytes = calibratedTierBytes * Math.max(0, 10 - worstTyp);
+    }
 
     const sampleWinSec = Math.max(1, Number(disk && disk.sample_window_seconds) || 86400);
     const write24hBytes = disk ? Math.max(0, Number(disk.write_mib_24h) || 0) * 1024 * 1024 : 0;
     const instantBps = disk ? Math.max(0, Number(disk.write_bytes_per_sec) || 0) : 0;
     const dailyFrom24h = disk && sampleWinSec >= 30 ? write24hBytes * (86400 / Math.min(86400, sampleWinSec)) : 0;
     const dailyFromInstant = instantBps * 86400;
-    const instantWeight = sampleWinSec < 60 ? 1.0 : sampleWinSec < 3600 ? 0.55 : 0.35;
-    const effectiveDailyBytes = dailyFromInstant * instantWeight + dailyFrom24h * (1 - instantWeight);
+
+    // 优先采用后端持久化计算出的长期稳定日均写入量
+    const stableDaily = disk && Number(disk.stable_daily_bytes) > 0 ? Number(disk.stable_daily_bytes) : dailyFrom24h;
+    const todayWritten = disk && Number(disk.today_written_bytes) > 0 ? Number(disk.today_written_bytes) : write24hBytes;
+    const conf = (disk && disk.confidence) || "low";
+    const confLabel = (disk && disk.calibrated_note) || (disk && disk.confidence_label) || "样本积累中（可信度低）";
+    const basisLabel = (disk && disk.basis_label) || "基于累计日均写入量预估剩余时长";
 
     const baseLvl = safeLevel(dev.health && dev.health.level);
     let timeText = "暂无数据";
     let level = baseLvl;
-    let adjText = "等待采样数据";
-    let adjLevel = "unknown";
+    let adjText = confLabel;
+    let adjLevel = conf === "high" ? "ok" : conf === "medium" ? "warn" : "unknown";
+    let instantHint = "瞬时负荷参考：等待实时采样";
 
     if (worstTyp >= 11 || remainFrac === 0) {
       timeText = "0 天";
       level = "crit";
       adjText = "已超厂商预估上限（0x0B+）· 需立即备份迁移";
       adjLevel = "crit";
+      instantHint = "提示：芯片寄存器已达超限档位，请优先备份数据";
     } else if (!sizeBytes || remainFrac == null || !disk) {
       timeText = "等待容量/写入采样";
       level = "unknown";
       adjText = "需获取设备容量及 /proc 写入计数";
       adjLevel = "unknown";
-    } else if (effectiveDailyBytes < 512) {
+      instantHint = "等待 /proc/diskstats 采样建立基线";
+    } else if (stableDaily < 512) {
       timeText = "> 100 年";
       level = "ok";
-      adjText = "当前写入极低 · 寿命余量充沛";
+      adjText = confLabel;
       adjLevel = "ok";
+      instantHint = "瞬时负荷参考：当前写入极低，寿命余量充沛";
     } else {
-      const days = remainBytes / effectiveDailyBytes;
+      const days = remainBytes / stableDaily;
       timeText = fmtRemainDays(days);
       if (days < 90) level = "crit";
       else if (days < 365 && level === "ok") level = "warn";
 
-      if (dailyFrom24h > 0 && dailyFromInstant > dailyFrom24h * 2.5) {
-        adjText = "瞬时高写加速损耗 · 预估实时下调";
-        adjLevel = "crit";
-      } else if (dailyFrom24h > 0 && dailyFromInstant > dailyFrom24h * 1.25) {
-        adjText = "当前写入偏高 · 预估动态收紧";
-        adjLevel = "warn";
-      } else if (dailyFrom24h > 0 && dailyFromInstant < dailyFrom24h * 0.8) {
-        adjText = "当前写入放缓 · 剩余时长回升";
-        adjLevel = "ok";
+      if (dailyFromInstant >= 512) {
+        const instDays = remainBytes / dailyFromInstant;
+        if (dailyFromInstant > stableDaily * 2.5) {
+          instantHint = "瞬时负荷参考：当前写入偏高（" + fmtBytesPerSec(instantBps) + "），若持续按此刻速率折合 " + fmtRemainDays(instDays);
+        } else if (dailyFromInstant < stableDaily * 0.6) {
+          instantHint = "瞬时负荷参考：此刻处于低写空闲期（" + fmtBytesPerSec(instantBps) + "），主预估保持长期平稳";
+        } else {
+          instantHint = "瞬时负荷参考：当前写入与日均基本持平（此刻折合 " + fmtRemainDays(instDays) + "）";
+        }
       } else {
-        adjText = "实时速率与日均负荷基本持平";
-        adjLevel = "ok";
+        instantHint = "瞬时负荷参考：当前几乎无写入，主预估基于长期日均保持稳定";
       }
     }
 
@@ -903,15 +1021,18 @@
       remainPct,
       remainBytes,
       totalRatedBytes,
-      effectiveDailyBytes,
+      effectiveDailyBytes: stableDaily,
+      todayWritten,
       dailyFrom24h,
       dailyFromInstant,
       instantBps,
       write24hBytes,
+      basisLabel,
       timeText,
       level,
       adjText,
       adjLevel,
+      instantHint,
       worstTyp,
     };
   }
@@ -950,6 +1071,9 @@
       if (els.lifespanRingHost) {
         els.lifespanRingHost.innerHTML = lifespanRingSvg(calc.remainPct, calc.level);
       }
+      if (els.lifespanBasisKicker) {
+        els.lifespanBasisKicker.textContent = calc.basisLabel;
+      }
       if (els.lifespanRemainTime) {
         els.lifespanRemainTime.textContent = calc.timeText;
         els.lifespanRemainTime.className = "lifespan-big " + calc.level;
@@ -958,12 +1082,19 @@
         els.lifespanAdjustBadge.textContent = calc.adjText;
         els.lifespanAdjustBadge.className = "lifespan-adj-badge " + calc.adjLevel;
       }
+      if (els.lifespanInstantHint) {
+        els.lifespanInstantHint.textContent = calc.instantHint;
+      }
       if (els.lifespanRateVal) {
         els.lifespanRateVal.textContent = disk ? fmtBytesPerDay(calc.effectiveDailyBytes) : "—";
+        if (disk && (disk.avg_daily_bytes_7d > 0 || disk.avg_daily_bytes_30d > 0)) {
+          els.lifespanRateVal.title = "近 7 天日均 " + fmtBytesPerDay(disk.avg_daily_bytes_7d) + " · 近 30 天日均 " + fmtBytesPerDay(disk.avg_daily_bytes_30d);
+        }
       }
       if (els.lifespanInstantVs24h) {
+        const tdParts = fmtBytesParts(calc.todayWritten);
         els.lifespanInstantVs24h.textContent = disk
-          ? fmtBytesPerSec(disk.write_bytes_per_sec) + " · " + fmtMiB(disk.write_mib_24h)
+          ? tdParts.num + " " + tdParts.unit + " · " + fmtBytesPerSec(disk.write_bytes_per_sec)
           : "—";
       }
       if (els.lifespanBudgetVal) {
@@ -995,8 +1126,8 @@
       if (els.statTierBody) {
         els.statTierBody.innerHTML =
           '<div class="dev-bars">' +
-            '<div class="bar-row"><span class="lab">SLC (A)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_a) + '" style="width:' + typWidth(dev.life_time_typ_a).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_a)) + "</span></div>" +
-            '<div class="bar-row"><span class="lab">主存 (B)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_b) + '" style="width:' + typWidth(dev.life_time_typ_b).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_b)) + "</span></div>" +
+            '<div class="bar-row"><span class="lab">高速缓存 (A)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_a) + '" style="width:' + typWidth(dev.life_time_typ_a).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_a)) + "</span></div>" +
+            '<div class="bar-row"><span class="lab">主存区 (B)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_b) + '" style="width:' + typWidth(dev.life_time_typ_b).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_b)) + "</span></div>" +
           "</div>";
       }
     } else {
@@ -1007,9 +1138,10 @@
         els.lifespanRemainTime.className = "lifespan-big unknown";
       }
       if (els.lifespanAdjustBadge) {
-        els.lifespanAdjustBadge.textContent = "需只读挂载主机 /sys";
+        els.lifespanAdjustBadge.textContent = "未检测到板载 eMMC";
         els.lifespanAdjustBadge.className = "lifespan-adj-badge unknown";
       }
+      if (els.lifespanInstantHint) els.lifespanInstantHint.textContent = "当前设备可能使用 NVMe/SATA 系统盘，请查看下方物理硬盘健康";
       if (els.lifespanRateVal) els.lifespanRateVal.textContent = "—";
       if (els.lifespanInstantVs24h) els.lifespanInstantVs24h.textContent = "—";
       if (els.lifespanBudgetVal) els.lifespanBudgetVal.textContent = "—";
@@ -1017,7 +1149,7 @@
       els.statEolPanel.className = "gpanel stat-panel status-solid unknown";
       els.statEolVal.textContent = "未检测";
       els.statEolRaw.textContent = "—";
-      els.statEolSub.textContent = "需只读挂载主机 /sys";
+      els.statEolSub.textContent = "未发现板载 eMMC 设备";
       if (els.statTierBadge) els.statTierBadge.textContent = "—";
       if (els.statTierBody) els.statTierBody.innerHTML = '<div class="empty-inline">暂无设备寄存器</div>';
     }
@@ -1026,15 +1158,23 @@
       const parts24 = fmtMiBParts(disk.write_mib_24h);
       els.statWrite24Val.textContent = parts24.num;
       els.statWrite24Unit.textContent = parts24.unit;
-      els.statWriteRateHint.textContent = "速率 " + fmtBytesPerSec(disk.write_bytes_per_sec);
+      els.statWriteRateHint.textContent = "速度 " + fmtBytesPerSec(disk.write_bytes_per_sec);
       els.statWriteSpark.innerHTML = miniAreaSparkSvg((disk.series || []).map((p) => Number(p.bps) || 0), "var(--good)");
 
       const dwpd = disk.dwpd_24h;
       const dCls = dwpdClass(dwpd);
-      els.statDwpdVal.textContent = dwpd != null ? dwpd.toFixed(3) : "—";
+      if (dwpd == null) {
+        els.statDwpdVal.textContent = "—";
+      } else if (dwpd < 1) {
+        els.statDwpdVal.textContent = (dwpd * 100).toFixed(1) + "%";
+      } else {
+        els.statDwpdVal.textContent = dwpd.toFixed(2) + "×";
+      }
       els.statDwpdVal.className = "stat-big " + dCls;
       els.statIopsHint.textContent = fmtIops(disk.iops);
-      els.statDwpdSub.textContent = dwpd == null ? "容量未知" : dwpd >= 1 ? "高负荷狂写，需立即排查" : dwpd >= 0.3 ? "写入偏高，建议关注日志" : "温和写入负荷";
+      els.statDwpdSub.textContent = dwpd == null
+        ? "容量未知"
+        : (dwpd >= 1 ? "高负荷狂写，建议排查写入排行" : dwpd >= 0.3 ? "写入偏高，建议留意日志目录" : "温和负荷") + " · DWPD " + dwpd.toFixed(3) + "×";
     } else {
       els.statWrite24Val.textContent = "—";
       els.statWrite24Unit.textContent = "";
@@ -1087,11 +1227,12 @@
     if (unitType === "tier") return String(Math.round(v));
     if (unitType === "pct") return Math.round(v) + "%";
     if (unitType === "iops") {
-      return v >= 100 ? v.toFixed(0) : v.toFixed(1) + " io/s";
+      return v >= 100 ? v.toFixed(0) : v.toFixed(1) + " 次/秒";
     }
     if (v === 0) return "0 B/s";
-    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1).replace(/\.0$/, "") + " MB/s";
-    if (v >= 1024) return (v / 1024).toFixed(1).replace(/\.0$/, "") + " KB/s";
+    if (v >= 1e9) return (v / 1e9).toFixed(1).replace(/\.0$/, "") + " GB/s";
+    if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, "") + " MB/s";
+    if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, "") + " KB/s";
     return Math.round(v) + " B/s";
   }
 
@@ -1099,7 +1240,7 @@
     if (v == null || Number.isNaN(v)) return "—";
     if (unitType === "tier") return "第 " + v + " 档";
     if (unitType === "pct") return v.toFixed(1) + "%";
-    if (unitType === "iops") return v.toFixed(1) + " io/s";
+    if (unitType === "iops") return v.toFixed(1) + " 次/秒";
     return fmtBytesPerSec(v);
   }
 
@@ -1219,9 +1360,9 @@
       }).join("");
 
       legendHost.innerHTML =
-        '<table class="legend-table"><thead><tr><th>Name</th><th>Last</th>' +
-        (unitType === "tier" ? "" : '<th class="col-mean">Mean</th>') +
-        "<th>Max</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>";
+        '<table class="legend-table"><thead><tr><th>曲线</th><th>最新</th>' +
+        (unitType === "tier" ? "" : '<th class="col-mean">均值</th>') +
+        "<th>峰值</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>";
 
       legendHost.querySelectorAll("[data-series-name]").forEach((tr) => {
         tr.addEventListener("click", () => {
@@ -1385,8 +1526,9 @@
         const topShare = total > 0 ? Math.round((vals[topIdx] / total) * 100) : 0;
 
         if (els.partTopHint) {
+          const mp = topPart && topPart.mount_point ? "（挂载 " + escapeHtml(topPart.mount_point) + "）" : "";
           els.partTopHint.innerHTML = topPart && total > 0
-            ? "热点分区 <strong>" + escapeHtml(topPart.device) + "</strong> 占比 <strong>" + topShare + "%</strong> · 若长期偏高建议排查 Docker 日志或数据库"
+            ? "热点分区 <strong>" + escapeHtml(topPart.device) + "</strong>" + mp + " 占比 <strong>" + topShare + "%</strong> · 可结合下方写入排行定位元凶"
             : "各分区当前暂无明显持续写入";
         }
 
@@ -1396,9 +1538,13 @@
           const labelStr = is24h ? fmtMiB(val) : fmtBytesPerSec(val);
           const share = total > 0 ? Math.round((val / total) * 100) : 0;
           const cls = share >= 60 && val > 0 ? "warn" : "";
+          const mpHtml = p.mount_point ? '<span class="part-mount-tag" title="挂载目录 ' + escapeHtml(p.mount_point) + '">' + escapeHtml(p.mount_point) + "</span>" : "";
           return (
             '<div class="part-bar-row">' +
-              '<span class="part-bar-name" title="' + escapeHtml(p.device) + '">' + escapeHtml(p.device) + "</span>" +
+              '<span class="part-name-wrap">' +
+                '<span class="part-bar-name" title="' + escapeHtml(p.device) + '">' + escapeHtml(p.device) + "</span>" +
+                mpHtml +
+              "</span>" +
               '<span class="part-bar-track"><span class="part-bar-fill ' + cls + '" style="width:' + pct.toFixed(1) + '%"></span></span>' +
               '<span class="part-bar-val ' + (val <= 0 ? "zero" : cls) + '">' + escapeHtml(labelStr) + "</span>" +
             "</div>"
@@ -1406,6 +1552,301 @@
         }).join("");
       }
     }
+  }
+
+  // ---------- Row 2.5: 长期每日写入柱状图（30/90/180/365 天 + 支持系统盘与物理盘） + 写入排行 Top 10 ----------
+
+  function syncDailyIoDeviceOptions() {
+    const sel = els.dailyIoDeviceSelect;
+    if (!sel) return;
+    const opts = [];
+    (state.devices || []).forEach((d) => {
+      const cleanName = d.name.replace(/（演示数据）$/, " (演示)");
+      opts.push({ value: d.name, label: "系统盘 · " + cleanName });
+    });
+    ((state.system && state.system.disks) || []).forEach((d) => {
+      const short = (d.device || "").replace(/^\/dev\//, "");
+      if (short) {
+        const shortKind = (d.kind || "硬盘").replace("NVMe SSD", "NVMe").replace("SATA SSD", "SSD");
+        opts.push({ value: short, label: shortKind + " · " + short });
+      }
+    });
+    const sig = opts.map((o) => o.value).join("|");
+    if (sel.getAttribute("data-sig") !== sig) {
+      sel.setAttribute("data-sig", sig);
+      sel.innerHTML = opts.map((o) => '<option value="' + escapeHtml(o.value) + '">' + escapeHtml(o.label) + "</option>").join("");
+    }
+    const desired = state.dailyIoDevice && opts.some((o) => o.value === state.dailyIoDevice)
+      ? state.dailyIoDevice
+      : (state.currentDevice || (opts[0] && opts[0].value) || "");
+    if (desired) {
+      state.dailyIoDevice = desired;
+      sel.value = desired;
+    }
+  }
+
+  function loadDailyIOOnly() {
+    syncDailyIoDeviceOptions();
+    const target = state.dailyIoDevice || state.currentDevice;
+    if (!target) {
+      renderDailyIOChart(null);
+      return Promise.resolve();
+    }
+    return fetch("/api/daily-io?device=" + encodeURIComponent(target) + "&days=" + state.dailyIoDays, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((dailyIo) => {
+        state.dailyIO = dailyIo;
+        renderDailyIOChart(dailyIo);
+      })
+      .catch(() => renderDailyIOChart(null));
+  }
+
+  function renderDailyIOChart(summary) {
+    const host = els.dailyIoChartHost;
+    const tableWrap = els.dailyIoTableWrap;
+    if (!host) return;
+
+    const reqDays = state.dailyIoDays || 30;
+    const rawDays = (summary && summary.days) || [];
+    const trackedDays = (summary && summary.tracked_days) || 0;
+    const avg30 = Number(summary && (summary.avg_daily_bytes_30d || summary.stable_daily_bytes)) || 0;
+    const avgGB = avg30 / 1e9;
+    const spikeMult = Number(state.settings && state.settings.spike_multiplier) || 2.5;
+    const warnGB = Number(state.settings && state.settings.daily_write_warn_gb) || 20;
+    const isAggregated = reqDays > 35;
+    const bucketSize = reqDays <= 35 ? 1 : reqDays <= 190 ? 7 : 14;
+
+    if (els.dailyIoTitle) {
+      els.dailyIoTitle.textContent = isAggregated
+        ? "近 " + reqDays + " 天写入走势（按" + (bucketSize === 7 ? "周" : "双周") + "日均 GB/天）"
+        : "近 " + reqDays + " 天每日写入量（GB/天）";
+    }
+    if (els.dailyIoBadge) {
+      els.dailyIoBadge.textContent = trackedDays > 0 ? "累计已录 " + trackedDays + " 天" : "等待落盘";
+    }
+    if (els.dailyIoAvgPill) {
+      els.dailyIoAvgPill.textContent = avg30 > 0 ? "日均 " + fmtBytesPerDay(avg30) : "日均 —";
+    }
+
+    if (!rawDays.length || trackedDays === 0) {
+      host.innerHTML = '<div class="empty-inline">正在积累该磁盘的每日写入记录，持续运行后自动绘制长期柱状图</div>';
+      if (tableWrap) tableWrap.innerHTML = "";
+      return;
+    }
+
+    // 30天逐日绘制；90/180/365天按周/双周合并成粗细舒适的聚合柱，避免柱子挤成细线
+    const buckets = [];
+    for (let i = 0; i < rawDays.length; i += bucketSize) {
+      const slice = rawDays.slice(i, i + bucketSize);
+      let sumBytes = 0;
+      let sumSecs = 0;
+      let activeDays = 0;
+      let peakDayGB = 0;
+      slice.forEach((d) => {
+        const b = Number(d.written_bytes) || 0;
+        const sec = Number(d.tracked_secs) || 0;
+        sumBytes += b;
+        sumSecs += sec;
+        if (sec > 0 || b > 0) {
+          activeDays++;
+          if (b / 1e9 > peakDayGB) peakDayGB = b / 1e9;
+        }
+      });
+      const avgDayGB = activeDays > 0 ? (sumBytes / activeDays) / 1e9 : 0;
+      buckets.push({
+        startDate: slice[0].date,
+        endDate: slice[slice.length - 1].date,
+        label: slice[0].date.slice(5),
+        valueGB: avgDayGB,
+        totalBytes: sumBytes,
+        totalSecs: sumSecs,
+        activeDays,
+        peakDayGB,
+        hasData: activeDays > 0,
+      });
+    }
+
+    const vals = buckets.map((b) => b.valueGB);
+    const maxVal = Math.max(0.2, ...vals, avgGB * 1.25);
+    const yMax = niceMax(maxVal);
+
+    const W = 680;
+    const H = 196;
+    const padL = 52;
+    const padR = 44;
+    const padT = 18;
+    const padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    let gridSvg = "";
+    [0, 0.25, 0.5, 0.75, 1].forEach((r, idx) => {
+      const v = yMax * r;
+      const y = padT + plotH * (1 - r);
+      gridSvg += '<line class="' + (idx === 0 ? "chart-axis-line" : "chart-gridline") + '" x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '"/>';
+      const tickStr = v === 0 ? "0" : (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + " GB";
+      gridSvg += '<text class="chart-tick" x="' + (padL - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + escapeHtml(tickStr) + "</text>";
+    });
+
+    if (avgGB > 0) {
+      const avgY = padT + plotH * (1 - Math.min(1, avgGB / yMax));
+      gridSvg += '<line class="chart-ref-line" x1="' + padL + '" y1="' + avgY.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + avgY.toFixed(1) + '" stroke="var(--pri)"/>';
+      gridSvg += '<text class="chart-ref-label" x="' + (W - padR + 5) + '" y="' + (avgY + 3.5).toFixed(1) + '" text-anchor="start" fill="var(--pri)">均值</text>';
+    }
+
+    const slotW = plotW / buckets.length;
+    const barW = Math.max(6, Math.min(20, slotW - 4));
+    const targetDevName = (summary && summary.device) || state.dailyIoDevice || "";
+    const isEMMC = /^mmcblk/i.test(targetDevName);
+    let barsSvg = "";
+    let spikeCount = 0;
+    const peakCandidates = [];
+
+    buckets.forEach((b, idx) => {
+      const gb = b.valueGB;
+      const cx = padL + slotW * (idx + 0.5);
+      const bx = cx - barW / 2;
+      const checkPeak = isAggregated ? b.peakDayGB : gb;
+      // eMMC 20GB/天固定预警仅用于系统盘 eMMC；NVMe/HDD 等物理盘日写本就常高于 20GB，严格按相对均值倍数判定异常尖峰
+      const isSpike = b.hasData && (
+        (avgGB > 0 && checkPeak >= avgGB * spikeMult) ||
+        (isEMMC && !isAggregated && gb >= warnGB)
+      );
+      if (isSpike) spikeCount++;
+
+      if (b.hasData) {
+        const bh = Math.max(4, (Math.min(gb, yMax) / yMax) * plotH);
+        const by = padT + plotH - bh;
+        const rad = Math.min(4, barW / 2, bh / 2);
+        const fill = isSpike ? "var(--cat-2)" : "var(--pri)";
+        const path =
+          "M " + bx.toFixed(1) + " " + (padT + plotH).toFixed(1) +
+          " L " + bx.toFixed(1) + " " + (by + rad).toFixed(1) +
+          " Q " + bx.toFixed(1) + " " + by.toFixed(1) + " " + (bx + rad).toFixed(1) + " " + by.toFixed(1) +
+          " L " + (bx + barW - rad).toFixed(1) + " " + by.toFixed(1) +
+          " Q " + (bx + barW).toFixed(1) + " " + by.toFixed(1) + " " + (bx + barW).toFixed(1) + " " + (by + rad).toFixed(1) +
+          " L " + (bx + barW).toFixed(1) + " " + (padT + plotH).toFixed(1) + " Z";
+        barsSvg += '<path class="daily-io-bar" d="' + path + '" fill="' + fill + '" data-dio-idx="' + idx + '" tabindex="0" aria-label="' + escapeHtml(b.startDate + " 日均 " + gb.toFixed(2) + " GB") + '"></path>';
+        if (isSpike && !isAggregated) {
+          peakCandidates.push({ cx, by, gb });
+        }
+      } else {
+        barsSvg += '<line x1="' + bx.toFixed(1) + '" y1="' + (padT + plotH - 1) + '" x2="' + (bx + barW).toFixed(1) + '" y2="' + (padT + plotH - 1) + '" stroke="var(--axis)" stroke-width="1.5" stroke-dasharray="2 2"></line>';
+        barsSvg += '<rect x="' + (cx - slotW / 2).toFixed(1) + '" y="' + padT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" data-dio-idx="' + idx + '" tabindex="0" aria-label="' + escapeHtml(b.startDate + " 无记录") + '"></rect>';
+      }
+
+      const tickEvery = Math.max(1, Math.ceil(buckets.length / 5));
+      const tooCloseToEnd = idx !== buckets.length - 1 && (buckets.length - 1 - idx) < Math.max(2, Math.ceil(tickEvery * 0.6));
+      if (idx === 0 || idx === buckets.length - 1 || (idx % tickEvery === 0 && !tooCloseToEnd)) {
+        const anchor = idx === 0 ? "start" : idx === buckets.length - 1 ? "end" : "middle";
+        barsSvg += '<text class="chart-tick" x="' + cx.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + anchor + '">' + escapeHtml(b.label) + "</text>";
+      }
+    });
+
+    // 柱顶峰值标注防拥挤：按写入量从大到小优先标注，最多 4 个且彼此水平间距 >= 44px
+    if (peakCandidates.length > 0) {
+      peakCandidates.sort((a, b) => b.gb - a.gb);
+      const placed = [];
+      for (let i = 0; i < peakCandidates.length && placed.length < 4; i++) {
+        const c = peakCandidates[i];
+        if (placed.some((p) => Math.abs(p.cx - c.cx) < 44)) continue;
+        placed.push(c);
+        const label = (c.gb >= 100 ? c.gb.toFixed(0) : c.gb.toFixed(1)) + "G";
+        barsSvg += '<text class="chart-ref-label" x="' + c.cx.toFixed(1) + '" y="' + Math.max(11, c.by - 4).toFixed(1) + '" text-anchor="middle" fill="var(--cat-2)">' + label + "</text>";
+      }
+    }
+
+    host.innerHTML = '<svg class="svg-chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="长期每日写入量柱状图">' + gridSvg + barsSvg + "</svg>";
+
+    if (els.dailyIoFoot) {
+      const retDays = (state.settings && state.settings.retention_days) || 180;
+      const spikeRule = isEMMC
+        ? "≥ 均值 " + spikeMult + "× 或 ≥ " + warnGB + " GB/天"
+        : "≥ 均值 " + spikeMult + "×";
+      els.dailyIoFoot.textContent = (spikeCount > 0
+        ? "所选周期内发现 " + spikeCount + (isAggregated ? " 个时段含" : " 天") + "异常高写日（橙色柱，" + spikeRule + "）。"
+        : "所选周期内写入走势平稳，未发现超过 " + spikeMult + "× 均值的异常尖峰。") +
+        "当前数据保留上限 " + retDays + " 天（可在「设置」调整）。";
+    }
+
+    host.querySelectorAll("[data-dio-idx]").forEach((el) => {
+      const idx = Number(el.getAttribute("data-dio-idx"));
+      const b = buckets[idx];
+      if (!b) return;
+      const totP = fmtBytesParts(b.totalBytes);
+      const head = b.startDate === b.endDate ? b.startDate : b.startDate + " ~ " + b.endDate;
+      const multStr = avgGB > 0 && b.valueGB > 0 ? (b.valueGB / avgGB).toFixed(1) + "× 均值" : "—";
+      const html = isAggregated
+        ? '<div class="tt-head">' + escapeHtml(head) + "</div>" +
+          '<div class="tt-row"><span class="tt-key">周期日均写入</span><span class="tt-val">' + escapeHtml(b.valueGB.toFixed(2) + " GB/天") + "</span></div>" +
+          '<div class="tt-row"><span class="tt-key">周期累计总量</span><span class="tt-val">' + escapeHtml(totP.num + " " + totP.unit) + "</span></div>" +
+          '<div class="tt-row"><span class="tt-key">期间单日最高</span><span class="tt-val">' + escapeHtml(b.peakDayGB.toFixed(2) + " GB") + "</span></div>" +
+          '<div class="tt-row"><span class="tt-key">有效记录天数</span><span class="tt-val">' + b.activeDays + " 天</span></div>"
+        : '<div class="tt-head">' + escapeHtml(head) + "</div>" +
+          '<div class="tt-row"><span class="tt-key">当日累计写入</span><span class="tt-val">' + escapeHtml(b.valueGB >= 0.01 ? b.valueGB.toFixed(2) + " GB" : totP.num + " " + totP.unit) + "</span></div>" +
+          '<div class="tt-row"><span class="tt-key">相对 30 天均值</span><span class="tt-val">' + escapeHtml(multStr) + "</span></div>" +
+          '<div class="tt-row"><span class="tt-key">当日监测时长</span><span class="tt-val">' + escapeHtml((b.totalSecs / 3600).toFixed(1) + " 小时") + "</span></div>";
+      el.addEventListener("pointerenter", (e) => showTooltip(e.clientX, e.clientY, html));
+      el.addEventListener("pointermove", (e) => showTooltip(e.clientX, e.clientY, html));
+      el.addEventListener("pointerleave", hideTooltip);
+      el.addEventListener("focus", () => showTooltipForEl(el, html));
+      el.addEventListener("blur", hideTooltip);
+    });
+
+    if (tableWrap) {
+      const recentRows = rawDays.filter((d) => (Number(d.tracked_secs) || 0) > 0 || (Number(d.written_bytes) || 0) > 0).slice().reverse().slice(0, 20);
+      tableWrap.innerHTML =
+        '<table class="data-table"><thead><tr><th>日期</th><th>当日写入</th><th>监测时长</th><th>平均速度</th></tr></thead><tbody>' +
+        recentRows.map((d) => {
+          const p = fmtBytesParts(d.written_bytes);
+          return "<tr><td>" + escapeHtml(d.date) + "</td><td>" + escapeHtml(p.num + " " + p.unit) + "</td><td>" + escapeHtml(((Number(d.tracked_secs) || 0) / 3600).toFixed(1) + " 小时") + "</td><td>" + escapeHtml(fmtBytesPerSec(d.avg_bps || 0)) + "</td></tr>";
+        }).join("") +
+        "</tbody></table>";
+    }
+  }
+
+  function renderWriters(snap) {
+    const host = els.writersListHost;
+    if (!host) return;
+    if (!snap || !snap.available) {
+      if (els.writersBadge) els.writersBadge.textContent = "需特权";
+      if (els.writersSubHint) els.writersSubHint.textContent = "只读降级";
+      host.innerHTML = '<div class="empty-inline">' + escapeHtml((snap && snap.note) || "开启 privileged: true 与 pid: host 后可实时追踪宿主机写入进程与活跃文件") + "</div>";
+      return;
+    }
+    const list = snap.writers || [];
+    if (els.writersBadge) els.writersBadge.textContent = "Top " + list.length;
+    if (els.writersSubHint) els.writersSubHint.textContent = "含 Top 3 活跃写入文件";
+    if (!list.length) {
+      host.innerHTML = '<div class="empty-inline">' + escapeHtml(snap.note || "当前所有进程均处于低写入空闲状态") + "</div>";
+      return;
+    }
+
+    host.innerHTML = list.map((w, idx) => {
+      const catCls = w.category === "docker" ? "docker" : w.category === "system" ? "system" : "";
+      const catLabel = w.container || (w.category === "docker" ? "容器" : w.category === "system" ? "系统服务" : "进程");
+      const totParts = fmtBytesParts(w.total_write_bytes);
+      const isHot = (Number(w.write_bytes_per_sec) || 0) >= 50 * 1024;
+      const filesHtml = (w.active_files && w.active_files.length)
+        ? '<div class="writer-files">' + w.active_files.slice(0, 3).map((fp) => '<span class="writer-file-path" title="' + escapeHtml(fp) + '">↳ ' + escapeHtml(fp) + "</span>").join("") + "</div>"
+        : "";
+      return (
+        '<div class="writer-item">' +
+          '<div class="writer-top">' +
+            '<div class="writer-id">' +
+              '<span class="writer-rank ' + (idx < 3 ? "top" : "") + '">' + (idx + 1) + "</span>" +
+              '<span class="writer-name" title="' + escapeHtml(w.command || w.name) + '">' + escapeHtml(w.name) + "</span>" +
+              '<span class="writer-cat ' + catCls + '">' + escapeHtml(catLabel) + "</span>" +
+            "</div>" +
+            '<div class="writer-rate-wrap">' +
+              '<span class="writer-rate ' + (isHot ? "hot" : "") + '">' + escapeHtml(fmtBytesPerSec(w.write_bytes_per_sec || 0)) + "</span>" +
+              '<span class="writer-total">累计 ' + escapeHtml(totParts.num + " " + totParts.unit) + "</span>" +
+            "</div>" +
+          "</div>" +
+          filesHtml +
+        "</div>"
+      );
+    }).join("");
   }
 
   // ---------- Row 3 Left: JEDEC Type A / B 磨损趋势线（/api/history） ----------
@@ -1486,11 +1927,11 @@
         '<div class="diag-meta-item"><span>厂商</span><b>' + escapeHtml(dev.manufacturer_name || dev.manufacturer_id || "未知") + "</b></div>" +
         '<div class="diag-meta-item"><span>出厂日期</span><b>' + escapeHtml(dev.manufacture_date || "—") + "</b></div>" +
         (dev.serial ? '<div class="diag-meta-item"><span>序列号</span><b>' + escapeHtml(dev.serial) + "</b></div>" : "") +
-        '<div class="diag-meta-item"><span>pre_eol_info</span><b>' + escapeHtml(preLabel) + "</b></div>" +
+        '<div class="diag-meta-item"><span>官方预寿命</span><b>' + escapeHtml(preLabel) + "</b></div>" +
       "</div>" +
       '<div class="dev-bars">' +
-        '<div class="bar-row"><span class="lab">区域 A (SLC)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_a) + '" style="width:' + typWidth(dev.life_time_typ_a).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_a)) + "</span></div>" +
-        '<div class="bar-row"><span class="lab">区域 B (主存)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_b) + '" style="width:' + typWidth(dev.life_time_typ_b).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_b)) + "</span></div>" +
+        '<div class="bar-row"><span class="lab">高速缓存 (A)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_a) + '" style="width:' + typWidth(dev.life_time_typ_a).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_a)) + "</span></div>" +
+        '<div class="bar-row"><span class="lab">主存区 (B)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_b) + '" style="width:' + typWidth(dev.life_time_typ_b).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_b)) + "</span></div>" +
       "</div>" +
       '<div class="dev-registers">' +
         '<div class="dev-reg-list"><span>life_time <code>' + escapeHtml(rawLife) + "</code></span><span>pre_eol <code>" + escapeHtml(rawPre) + "</code></span></div>" +
@@ -1530,26 +1971,27 @@
     }
     if (els.sysLoadAvgPill) {
       els.sysLoadAvgPill.textContent = cpu.available
-        ? "Load " + (cpu.load_1 || 0).toFixed(2) + " / " + (cpu.load_5 || 0).toFixed(2) + " / " + (cpu.load_15 || 0).toFixed(2)
-        : "Load —";
+        ? "排队负荷 " + (cpu.load_1 || 0).toFixed(2) + " / " + (cpu.load_5 || 0).toFixed(2) + " / " + (cpu.load_15 || 0).toFixed(2)
+        : "排队负荷 —";
     }
 
     if (els.sysCpuVal) {
       if (cpu.available) {
         const pct = Number(cpu.usage_percent) || 0;
         const cLvl = pct >= 90 ? "crit" : pct >= 70 ? "warn" : "ok";
+        const iow = Number(cpu.iowait_percent) || 0;
         els.sysCpuVal.textContent = pct.toFixed(1) + "%";
         els.sysCpuVal.className = "stat-big " + cLvl;
         if (els.sysCpuCoresHint) els.sysCpuCoresHint.textContent = cores ? cores + " 核" : "在线";
         if (els.sysCpuBreakSub) {
           els.sysCpuBreakSub.textContent =
-            "User " + (cpu.user_percent || 0).toFixed(1) + "% · Sys " + (cpu.system_percent || 0).toFixed(1) + "% · IOWait " + (cpu.iowait_percent || 0).toFixed(1) + "%";
+            "用户态 " + (cpu.user_percent || 0).toFixed(1) + "% · 系统 " + (cpu.system_percent || 0).toFixed(1) + "% · 磁盘等待 " + iow.toFixed(1) + "%" + (iow >= 15 ? "（硬盘偏忙）" : "");
         }
       } else {
         els.sysCpuVal.textContent = "--";
         els.sysCpuVal.className = "stat-big unknown";
         if (els.sysCpuCoresHint) els.sysCpuCoresHint.textContent = "未读取";
-        if (els.sysCpuBreakSub) els.sysCpuBreakSub.textContent = cpu.note || "需要只读挂载 /proc";
+        if (els.sysCpuBreakSub) els.sysCpuBreakSub.textContent = cpu.note || "需要只读读取 /proc";
       }
     }
 
@@ -1559,17 +2001,19 @@
         const mLvl = mpct >= 90 ? "crit" : mpct >= 78 ? "warn" : "ok";
         els.sysMemVal.textContent = mpct.toFixed(1) + "%";
         els.sysMemVal.className = "stat-big " + mLvl;
-        if (els.sysMemTotalHint) els.sysMemTotalHint.textContent = mem.used_mb + " / " + mem.total_mb + " MB";
+        const usedGB = (mem.used_mb / 1024).toFixed(2);
+        const totGB = (mem.total_mb / 1024).toFixed(2);
+        if (els.sysMemTotalHint) els.sysMemTotalHint.textContent = usedGB + " / " + totGB + " GB";
         if (els.sysMemDetailSub) {
-          const cacheStr = mem.cached_mb != null ? "缓存 " + mem.cached_mb + " MB" : "可用 " + (mem.available_mb || 0) + " MB";
-          const swapStr = mem.swap_total_mb > 0 ? " · Swap " + (mem.swap_used_mb || 0) + "/" + mem.swap_total_mb + " MB" : "";
+          const cacheStr = mem.cached_mb != null ? "文件缓存 " + (mem.cached_mb / 1024).toFixed(2) + " GB" : "可用 " + ((mem.available_mb || 0) / 1024).toFixed(2) + " GB";
+          const swapStr = mem.swap_total_mb > 0 ? " · 交换区 " + (mem.swap_used_mb || 0) + "/" + mem.swap_total_mb + " MB" : "";
           els.sysMemDetailSub.textContent = cacheStr + swapStr;
         }
       } else {
         els.sysMemVal.textContent = "--";
         els.sysMemVal.className = "stat-big unknown";
         if (els.sysMemTotalHint) els.sysMemTotalHint.textContent = "未读取";
-        if (els.sysMemDetailSub) els.sysMemDetailSub.textContent = mem.note || "需要只读挂载 /proc";
+        if (els.sysMemDetailSub) els.sysMemDetailSub.textContent = mem.note || "需要只读读取 /proc";
       }
     }
 
@@ -1577,11 +2021,13 @@
       if (cpu.available) {
         const l1 = Number(cpu.load_1) || 0;
         const cap = Math.max(1, cores || 4);
+        const ratioPct = Math.round((l1 / cap) * 100);
         const lLvl = l1 >= cap * 1.5 ? "crit" : l1 >= cap * 0.85 ? "warn" : "ok";
+        const feel = lLvl === "crit" ? "高负载" : lLvl === "warn" ? "偏忙" : "轻松";
         els.sysLoadVal.textContent = l1.toFixed(2);
         els.sysLoadVal.className = "stat-big " + lLvl;
-        if (els.sysProcsHint) els.sysProcsHint.textContent = cpu.total_procs ? "活跃 " + (cpu.running_procs || 0) + "/" + cpu.total_procs : "Loadavg";
-        if (els.sysLoadSub) els.sysLoadSub.textContent = "5m " + (cpu.load_5 || 0).toFixed(2) + " · 15m " + (cpu.load_15 || 0).toFixed(2);
+        if (els.sysProcsHint) els.sysProcsHint.textContent = feel + " · 占 " + cap + " 核 " + ratioPct + "%";
+        if (els.sysLoadSub) els.sysLoadSub.textContent = "5分钟 " + (cpu.load_5 || 0).toFixed(2) + " · 15分钟 " + (cpu.load_15 || 0).toFixed(2) + (cpu.total_procs ? " · 进程 " + cpu.total_procs : "");
       } else {
         els.sysLoadVal.textContent = "--";
         els.sysLoadVal.className = "stat-big unknown";
@@ -1754,28 +2200,59 @@
         const wLvl = d.used_percent >= 95 ? "crit" : d.used_percent >= 80 ? "warn" : "ok";
         wearBlock =
           '<div class="disk-wear-block">' +
-            '<div class="disk-wear-head"><span>SSD 预估剩余寿命' + (d.available_spare != null ? "（备用块 " + d.available_spare + "%）" : "") + "</span><b>" + rem + "% · 已耗 " + d.used_percent + "%</b></div>" +
+            '<div class="disk-wear-head"><span>SSD 剩余寿命' + (d.available_spare != null ? "（备用块 " + d.available_spare + "%）" : "") + "</span><b>余 " + rem + "% · 已用 " + d.used_percent + "%</b></div>" +
             '<span class="bar-track"><span class="bar-fill ' + wLvl + '" style="width:' + rem + '%"></span></span>' +
           "</div>";
       }
 
-      const tempLvl = !d.temp_c ? "" : d.temp_c >= (d.kind === "NVMe SSD" ? 75 : 62) ? "crit" : d.temp_c >= (d.kind === "NVMe SSD" ? 65 : 52) ? "warn" : "ok";
-      const daysOn = d.power_on_hours > 0 ? Math.round(d.power_on_hours / 24) + " 天" : "";
+      let lifespanStrip = "";
+      if (d.available && d.lifespan_summary) {
+        const tbwBadge = d.est_total_tbw > 0 ? '<span class="tbw-chip">推算总耐写 ~' + d.est_total_tbw + " TBW</span>" : "";
+        lifespanStrip =
+          '<div class="disk-lifespan-strip">' +
+            "<span>" + escapeHtml(d.lifespan_summary) + "</span>" +
+            tbwBadge +
+          "</div>";
+      }
+
+      const tWarnHDD = Number(state.settings && state.settings.temp_warn_hdd) || 52;
+      const tWarnNVMe = Number(state.settings && state.settings.temp_warn_nvme) || 65;
+      const tWarn = d.kind === "NVMe SSD" ? tWarnNVMe : tWarnHDD;
+      const tCrit = tWarn + 10;
+      const tempLvl = !d.temp_c ? "" : d.temp_c >= tCrit ? "crit" : d.temp_c >= tWarn ? "warn" : "ok";
+      const ageLabel = d.power_on_hours > 0 ? fmtHoursAsAge(d.power_on_hours) : "—";
+      const ageHoursSub = d.available && d.power_on_hours >= 24
+        ? '<span class="disk-hours-sub">' + escapeHtml(d.power_on_hours.toLocaleString("en-US") + " 小时") + "</span>"
+        : "";
+      const ageTip = d.power_on_hours > 0 ? "累计通电 " + d.power_on_hours.toLocaleString("en-US") + " 小时" : "";
       const badRealloc = d.reallocated_sector_ct || 0;
       const badPend = d.pending_sector_ct || 0;
       const badUnc = d.uncorrectable_sector_ct || 0;
+      const badDelta7 = (d.reallocated_delta_7d || 0) + (d.pending_delta_7d || 0) + (d.uncorrectable_delta_7d || 0);
 
-      let thirdCellLabel = "写入总量";
-      let thirdCellVal = d.total_written_bytes > 0 ? fmtBytesTotal(d.total_written_bytes) : "—";
+      let thirdCellLabel = "历史累计写入";
+      let thirdCellValHtml = escapeHtml(d.total_written_bytes > 0 ? fmtBytesTotal(d.total_written_bytes) : "—");
       let thirdCellCls = "";
-      if (d.kind === "NVMe SSD") {
-        thirdCellLabel = "媒体错误 / 写入";
-        thirdCellVal = d.media_errors > 0 ? d.media_errors + " 错误" : (d.total_written_bytes > 0 ? fmtBytesTotal(d.total_written_bytes) : "0 错误");
+      if (d.kind === "NVMe SSD" || d.kind === "SATA SSD") {
+        thirdCellLabel = "媒体错误 / 累计写入";
+        thirdCellValHtml = escapeHtml(d.media_errors > 0 ? d.media_errors + " 错误" : (d.total_written_bytes > 0 ? fmtBytesTotal(d.total_written_bytes) : "0 错误"));
         thirdCellCls = d.media_errors > 0 ? "crit" : "ok";
       } else if (d.available) {
-        thirdCellLabel = "坏道 (05/C5/C6)";
-        thirdCellVal = badRealloc + " / " + badPend + " / " + badUnc;
-        thirdCellCls = badUnc > 0 ? "crit" : (badRealloc + badPend > 0 ? "warn" : "ok");
+        thirdCellLabel = "坏扇区 (05/C5/C6)";
+        thirdCellValHtml = escapeHtml(badRealloc + " / " + badPend + " / " + badUnc) +
+          (badDelta7 > 0 ? '<span class="disk-delta-pill">近7天 +' + badDelta7 + "</span>" : "");
+        thirdCellCls = badUnc > 0 || badDelta7 >= 3 ? "crit" : (badRealloc + badPend > 0 || badDelta7 > 0 ? "warn" : "ok");
+      }
+
+      let spinStrip = "";
+      if (d.available && d.kind === "HDD" && (d.start_stop_count > 0 || d.load_cycle_count > 0 || d.power_cycle_count > 0)) {
+        const lcDelta = d.load_cycle_delta_7d > 0 ? "（近7天 +" + d.load_cycle_delta_7d + "）" : "";
+        const crcStr = d.udma_crc_error_ct > 0 ? " · 接口错(C7) " + d.udma_crc_error_ct : "";
+        spinStrip =
+          '<div class="disk-spin-strip">' +
+            "<span>启停 " + (d.start_stop_count || 0).toLocaleString() + " 次 · 通电 " + (d.power_cycle_count || 0).toLocaleString() + " 次</span>" +
+            "<span>磁头加载(C1) " + (d.load_cycle_count || 0).toLocaleString() + escapeHtml(lcDelta + crcStr) + "</span>" +
+          "</div>";
       }
 
       return (
@@ -1793,24 +2270,43 @@
           "</div>" +
           '<div class="disk-headline ' + lvl + '">' + escapeHtml(headline) + "</div>" +
           wearBlock +
+          lifespanStrip +
           '<div class="disk-kv-grid">' +
             '<div class="disk-kv-cell"><span>温度</span><b class="' + tempLvl + '">' + (d.available && d.temp_c > 0 ? d.temp_c.toFixed(0) + " °C" : "—") + "</b></div>" +
-            '<div class="disk-kv-cell"><span>通电时长</span><b>' + (d.available && d.power_on_hours > 0 ? d.power_on_hours + "h" + (daysOn ? " (" + daysOn + ")" : "") : "—") + "</b></div>" +
-            '<div class="disk-kv-cell"><span>' + escapeHtml(thirdCellLabel) + '</span><b class="' + thirdCellCls + '">' + escapeHtml(thirdCellVal) + "</b></div>" +
+            '<div class="disk-kv-cell" title="' + escapeHtml(ageTip) + '"><span>已服役时长</span><b>' + escapeHtml(d.available ? ageLabel : "—") + ageHoursSub + "</b></div>" +
+            '<div class="disk-kv-cell"><span>' + escapeHtml(thirdCellLabel) + '</span><b class="' + thirdCellCls + '">' + thirdCellValHtml + "</b></div>" +
           "</div>" +
+          spinStrip +
           (!d.available && d.note ? '<div class="disk-degrade-note">' + escapeHtml(d.note) + "</div>" : "") +
           '<div class="disk-io-footer">' +
-            "<span>实时读写 · 读 " + escapeHtml(fmtBytesPerSec(d.read_bytes_per_sec || 0)) + " · 写 " + escapeHtml(fmtBytesPerSec(d.write_bytes_per_sec || 0)) + "</span>" +
-            "<span>" + escapeHtml(fmtIops(d.iops || 0)) + "</span>" +
+            "<span>实时读写 · 读 " + escapeHtml(fmtBytesPerSec(d.read_bytes_per_sec || 0)) + " · 写 " + escapeHtml(fmtBytesPerSec(d.write_bytes_per_sec || 0)) +
+            (d.daily_write_avg_bytes > 0 ? " · 日均 " + escapeHtml(fmtBytesPerDay(d.daily_write_avg_bytes)) : "") + "</span>" +
+            '<span class="head-tools"><span>' + escapeHtml(fmtIops(d.iops || 0)) + '</span><button class="disk-io-link-btn" type="button" data-view-disk-io="' + escapeHtml((d.device || "").replace(/^\/dev\//, "")) + '">日写入趋势</button></span>' +
           "</div>" +
         "</article>"
       );
     }).join("");
+
+    grid.querySelectorAll("[data-view-disk-io]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const short = btn.getAttribute("data-view-disk-io");
+        if (!short) return;
+        state.dailyIoDevice = short;
+        syncDailyIoDeviceOptions();
+        loadDailyIOOnly();
+        const card = document.getElementById("dailyIoCard");
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    });
   }
 
   function renderSystemPanels(sys) {
     renderSystemLoadSection(sys);
     renderDisksHealthSection(sys);
+    syncDailyIoDeviceOptions();
+    if (!state.dailyIO && state.dailyIoDevice) {
+      loadDailyIOOnly();
+    }
   }
 
   // ---------- 历史热力图、12 月柱状图与事件流 ----------
@@ -2063,7 +2559,7 @@
       renderTrendSummary([], []);
       renderHeatmap([]);
       renderMonthly([]);
-      return Promise.resolve();
+      return loadDailyIOOnly();
     }
 
     if (state.historyAbort) state.historyAbort.abort();
@@ -2072,24 +2568,414 @@
     const signal = ac ? ac.signal : undefined;
     state.lastFetch.history = Date.now();
 
+    syncDailyIoDeviceOptions();
+    const dailyTarget = state.dailyIoDevice || dev;
     const q = "device=" + encodeURIComponent(dev);
     return Promise.all([
       fetch("/api/history?" + q + "&days=" + state.wearDays, { cache: "no-store", signal }).then((r) => r.json()),
       fetch("/api/stats/daily?" + q + "&days=90", { cache: "no-store", signal }).then((r) => r.json()),
       fetch("/api/stats/monthly?" + q + "&months=12", { cache: "no-store", signal }).then((r) => r.json()),
-    ]).then(([hist, daily, monthly]) => {
+      fetch("/api/daily-io?device=" + encodeURIComponent(dailyTarget) + "&days=" + state.dailyIoDays, { cache: "no-store", signal }).then((r) => r.json()),
+    ]).then(([hist, daily, monthly, dailyIo]) => {
       renderWearHistoryChart(hist.samples || []);
       const dStats = daily.stats || [];
       const mStats = monthly.stats || [];
       renderTrendSummary(dStats, mStats);
       renderHeatmap(dStats);
       renderMonthly(mStats);
+      state.dailyIO = dailyIo;
+      renderDailyIOChart(dailyIo);
     }).catch((err) => {
       if (err && err.name === "AbortError") return;
       renderWearHistoryChart([]);
       renderHeatmap([]);
       renderMonthly([]);
+      renderDailyIOChart(null);
     });
+  }
+
+  function loadWriters() {
+    state.lastFetch.writers = Date.now();
+    return fetch("/api/writers", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((data) => {
+        state.writers = data;
+        renderWriters(data);
+      })
+      .catch(() => {});
+  }
+
+  function applySettingsToUi(st) {
+    if (!st) return;
+    state.settings = Object.assign({}, state.settings, st);
+    if ([500, 1000, 3000].includes(Number(st.endurance_factor))) {
+      state.enduranceFactor = Number(st.endurance_factor);
+      if (els.enduranceSelect) {
+        els.enduranceSelect.value = String(state.enduranceFactor);
+        syncSelectFace(els.enduranceSelect, els.enduranceFace);
+      }
+    }
+    if (els.setEndurance) els.setEndurance.value = String(state.settings.endurance_factor || 1000);
+    if (els.setSpikeMult) els.setSpikeMult.value = String(state.settings.spike_multiplier || 2.5);
+    if (els.setDailyWarnGB) els.setDailyWarnGB.value = String(state.settings.daily_write_warn_gb || 20);
+    if (els.setTempHDD) els.setTempHDD.value = String(state.settings.temp_warn_hdd || 52);
+    if (els.setTempNVMe) els.setTempNVMe.value = String(state.settings.temp_warn_nvme || 65);
+    if (els.setStandby) els.setStandby.checked = Boolean(state.settings.respect_standby);
+    if (els.setRetentionDays) els.setRetentionDays.value = String(state.settings.retention_days || 180);
+    if (els.setFlushMin) els.setFlushMin.value = String(state.settings.flush_interval_min || 5);
+    if (els.setIdlePowerSave) els.setIdlePowerSave.checked = state.settings.idle_power_save !== false;
+    if (els.setEnableProcessIO) els.setEnableProcessIO.checked = state.settings.enable_process_io !== false;
+    if (els.setQuietAccessLog) els.setQuietAccessLog.checked = state.settings.quiet_access_log !== false;
+    if (els.setMaskHost) els.setMaskHost.checked = Boolean(state.settings.report_mask_hostname);
+    if (els.setMaskModel) els.setMaskModel.checked = Boolean(state.settings.report_mask_model_tail);
+    if (els.reportMaskHostCheck) els.reportMaskHostCheck.checked = Boolean(state.settings.report_mask_hostname);
+    if (els.reportMaskModelCheck) els.reportMaskModelCheck.checked = Boolean(state.settings.report_mask_model_tail);
+  }
+
+  function renderRuntimeDiag(rt) {
+    if (!els.runtimeDiagStats || !rt) return;
+    const heapMB = ((Number(rt.heap_alloc_bytes) || 0) / (1024 * 1024)).toFixed(1);
+    const sysMB = ((Number(rt.sys_bytes) || 0) / (1024 * 1024)).toFixed(1);
+    const dirP = fmtBytesParts(Number(rt.data_dir_bytes) || 0);
+    const modeStr = rt.sampling_mode === "idle_powersave" ? "省电待机" : "实时活跃";
+    els.runtimeDiagStats.textContent =
+      "程序堆内存 " + heapMB + " MB（系统预留 " + sysMB + " MB）· 协程 " + (rt.num_goroutine || 0) +
+      " · /data 历史总计 " + dirP.num + " " + dirP.unit +
+      "（保留 " + (rt.retention_days || 180) + " 天 / 每 " + (rt.flush_interval_min || 5) + " 分钟落盘）· 当前模式：" + modeStr;
+  }
+
+  function loadRuntimeDiag() {
+    return fetch("/api/runtime", { cache: "no-store" })
+      .then((r) => r.json())
+      .then(renderRuntimeDiag)
+      .catch(() => {});
+  }
+
+  function loadSettings() {
+    return fetch("/api/settings", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((st) => {
+        applySettingsToUi(st);
+        renderTopStats();
+        if (state.dailyIO) renderDailyIOChart(state.dailyIO);
+        if (state.system) renderDisksHealthSection(state.system);
+      })
+      .catch(() => {});
+  }
+
+  function saveSettingsPayload(partial) {
+    const merged = Object.assign({}, state.settings, partial);
+    return fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(merged),
+    })
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((saved) => {
+        applySettingsToUi(saved);
+        renderTopStats();
+        if (state.dailyIO) renderDailyIOChart(state.dailyIO);
+        if (state.system) renderDisksHealthSection(state.system);
+        return saved;
+      });
+  }
+
+  function installLightDismissFallback(dialog) {
+    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+    const outside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let downOut = false;
+    dialog.addEventListener("pointerdown", (e) => { downOut = outside(e); });
+    dialog.addEventListener("pointerup", (e) => {
+      if (downOut && outside(e)) dialog.close();
+      downOut = false;
+    });
+  }
+
+  function initSettingsModal() {
+    const dialog = els.settingsModal;
+    if (!dialog) return;
+    installLightDismissFallback(dialog);
+
+    if (els.settingsBtn) {
+      els.settingsBtn.addEventListener("click", () => {
+        if (els.settingsStatus) {
+          els.settingsStatus.textContent = "";
+          els.settingsStatus.className = "settings-status";
+        }
+        applySettingsToUi(state.settings);
+        loadRuntimeDiag();
+        if (typeof dialog.showModal === "function") {
+          if (!dialog.open) dialog.showModal();
+        } else {
+          dialog.setAttribute("open", "");
+        }
+      });
+    }
+
+    if (els.pruneNowBtn) {
+      els.pruneNowBtn.addEventListener("click", () => {
+        els.pruneNowBtn.disabled = true;
+        fetch("/api/maintenance/prune", { method: "POST", cache: "no-store" })
+          .then((r) => r.json())
+          .then((rt) => {
+            renderRuntimeDiag(rt);
+            if (els.settingsStatus) {
+              els.settingsStatus.textContent = "✓ 已完成过期数据整理与内存回收";
+              els.settingsStatus.className = "settings-status";
+            }
+            loadDeviceHistoryAndStats();
+          })
+          .catch((err) => {
+            if (els.settingsStatus) {
+              els.settingsStatus.textContent = "整理失败：" + err.message;
+              els.settingsStatus.className = "settings-status err";
+            }
+          })
+          .finally(() => {
+            els.pruneNowBtn.disabled = false;
+          });
+      });
+    }
+
+    if (els.settingsResetBtn) {
+      els.settingsResetBtn.addEventListener("click", () => {
+        applySettingsToUi({
+          endurance_factor: 1000,
+          temp_warn_hdd: 52,
+          temp_warn_nvme: 65,
+          spike_multiplier: 2.5,
+          daily_write_warn_gb: 20,
+          respect_standby: true,
+          retention_days: 180,
+          flush_interval_min: 5,
+          idle_power_save: true,
+          enable_process_io: true,
+          quiet_access_log: true,
+          report_mask_hostname: true,
+          report_mask_model_tail: false,
+        });
+        if (els.settingsStatus) {
+          els.settingsStatus.textContent = "已填回默认值，点击「保存配置」后生效";
+          els.settingsStatus.className = "settings-status";
+        }
+      });
+    }
+
+    if (els.settingsForm) {
+      els.settingsForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (els.settingsSaveBtn) els.settingsSaveBtn.disabled = true;
+        const next = {
+          endurance_factor: Number(els.setEndurance && els.setEndurance.value) || 1000,
+          spike_multiplier: Number(els.setSpikeMult && els.setSpikeMult.value) || 2.5,
+          daily_write_warn_gb: Number(els.setDailyWarnGB && els.setDailyWarnGB.value) || 20,
+          temp_warn_hdd: Number(els.setTempHDD && els.setTempHDD.value) || 52,
+          temp_warn_nvme: Number(els.setTempNVMe && els.setTempNVMe.value) || 65,
+          respect_standby: Boolean(els.setStandby && els.setStandby.checked),
+          retention_days: Number(els.setRetentionDays && els.setRetentionDays.value) || 180,
+          flush_interval_min: Number(els.setFlushMin && els.setFlushMin.value) || 5,
+          idle_power_save: Boolean(els.setIdlePowerSave && els.setIdlePowerSave.checked),
+          enable_process_io: Boolean(els.setEnableProcessIO && els.setEnableProcessIO.checked),
+          quiet_access_log: Boolean(els.setQuietAccessLog && els.setQuietAccessLog.checked),
+          report_mask_hostname: Boolean(els.setMaskHost && els.setMaskHost.checked),
+          report_mask_model_tail: Boolean(els.setMaskModel && els.setMaskModel.checked),
+        };
+        saveSettingsPayload(next)
+          .then(() => {
+            if (els.settingsStatus) {
+              els.settingsStatus.textContent = "✓ 已保存到 /data/settings.json 并立即生效";
+              els.settingsStatus.className = "settings-status";
+            }
+            loadSystem();
+            loadWriters();
+            loadRuntimeDiag();
+          })
+          .catch((err) => {
+            if (els.settingsStatus) {
+              els.settingsStatus.textContent = "保存失败：" + err.message;
+              els.settingsStatus.className = "settings-status err";
+            }
+          })
+          .finally(() => {
+            if (els.settingsSaveBtn) els.settingsSaveBtn.disabled = false;
+          });
+      });
+    }
+  }
+
+  let lastStatusAnnouncement = "";
+  function announceStatus(el, msg, isErr) {
+    if (!el) return;
+    let out = msg;
+    if (out === lastStatusAnnouncement) out += "\u00A0";
+    lastStatusAnnouncement = out;
+    el.textContent = out;
+    el.className = (el.id === "posterFeedback" || el.id === "textCopyFeedback" ? "report-feedback" : "settings-status") + (isErr ? " err" : "");
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function initReportModal() {
+    const dialog = els.reportModal;
+    if (!dialog) return;
+    installLightDismissFallback(dialog);
+
+    const setTab = (tab) => {
+      state.reportTab = tab;
+      document.querySelectorAll("[data-report-tab]").forEach((btn) => {
+        const active = btn.getAttribute("data-report-tab") === tab;
+        btn.setAttribute("aria-selected", String(active));
+        btn.setAttribute("aria-pressed", String(active));
+      });
+      if (els.reportPosterPane) els.reportPosterPane.hidden = tab !== "poster";
+      if (els.reportTextPane) els.reportTextPane.hidden = tab !== "text";
+      if (els.posterThemeGroup) els.posterThemeGroup.hidden = tab !== "poster";
+    };
+
+    const setPosterTheme = (theme) => {
+      state.posterTheme = theme;
+      document.querySelectorAll("[data-poster-theme]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.getAttribute("data-poster-theme") === theme));
+      });
+      if (state.reportData && els.reportPosterCanvas && window.NasVitalReport) {
+        window.NasVitalReport.renderPoster(els.reportPosterCanvas, state.reportData, state.posterTheme);
+      }
+    };
+
+    const fetchAndRenderReport = () => {
+      const maskHost = els.reportMaskHostCheck ? els.reportMaskHostCheck.checked : true;
+      const maskModel = els.reportMaskModelCheck ? els.reportMaskModelCheck.checked : false;
+      const qs = new URLSearchParams();
+      if (state.currentDevice) qs.set("device", state.currentDevice);
+      qs.set("mask_host", maskHost ? "1" : "0");
+      qs.set("mask_model", maskModel ? "1" : "0");
+
+      if (els.reportMarkdownCode) els.reportMarkdownCode.textContent = "正在生成脱敏体检报告…";
+      return fetch("/api/report?" + qs.toString(), { cache: "no-store" })
+        .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+        .then((rep) => {
+          state.reportData = rep;
+          if (window.NasVitalReport) {
+            if (els.reportMarkdownCode) {
+              els.reportMarkdownCode.textContent = window.NasVitalReport.buildMarkdown(rep);
+            }
+            if (els.reportPosterCanvas) {
+              window.NasVitalReport.renderPoster(els.reportPosterCanvas, rep, state.posterTheme);
+            }
+          }
+        })
+        .catch((err) => {
+          if (els.reportMarkdownCode) els.reportMarkdownCode.textContent = "拉取体检报告失败：" + err.message;
+          announceStatus(els.posterFeedback, "拉取数据失败：" + err.message, true);
+        });
+    };
+
+    if (els.reportBtn) {
+      els.reportBtn.addEventListener("click", () => {
+        const curMode = document.documentElement.getAttribute("data-mode");
+        setPosterTheme(curMode === "light" ? "ceramic" : "obsidian");
+        setTab("poster");
+        if (els.posterFeedback) els.posterFeedback.textContent = "";
+        if (els.textCopyFeedback) els.textCopyFeedback.textContent = "";
+        if (typeof dialog.showModal === "function") {
+          if (!dialog.open) dialog.showModal();
+        } else {
+          dialog.setAttribute("open", "");
+        }
+        fetchAndRenderReport();
+      });
+    }
+
+    document.querySelectorAll("[data-report-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => setTab(btn.getAttribute("data-report-tab") || "poster"));
+    });
+    document.querySelectorAll("[data-poster-theme]").forEach((btn) => {
+      btn.addEventListener("click", () => setPosterTheme(btn.getAttribute("data-poster-theme") || "obsidian"));
+    });
+    if (els.reportMaskHostCheck) els.reportMaskHostCheck.addEventListener("change", fetchAndRenderReport);
+    if (els.reportMaskModelCheck) els.reportMaskModelCheck.addEventListener("change", fetchAndRenderReport);
+
+    const dateStamp = () => {
+      const d = new Date();
+      return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate());
+    };
+
+    if (els.downloadPosterPngBtn && els.reportPosterCanvas) {
+      els.downloadPosterPngBtn.addEventListener("click", () => {
+        els.reportPosterCanvas.toBlob((blob) => {
+          if (!blob) {
+            announceStatus(els.posterFeedback, "生成 PNG 失败，请重试", true);
+            return;
+          }
+          downloadBlob(blob, "NasVital-体检海报-" + dateStamp() + ".png");
+          announceStatus(els.posterFeedback, "✓ 已保存高清手机长图 PNG（可直发微信/论坛）", false);
+        }, "image/png");
+      });
+    }
+
+    if (els.copyPosterImgBtn && els.reportPosterCanvas) {
+      els.copyPosterImgBtn.addEventListener("click", () => {
+        if (!navigator.clipboard || typeof window.ClipboardItem === "undefined") {
+          announceStatus(els.posterFeedback, "当前局域网 HTTP 环境不支持直拷图片，请点右侧「保存高清长图 PNG」", true);
+          return;
+        }
+        els.reportPosterCanvas.toBlob((blob) => {
+          if (!blob) {
+            announceStatus(els.posterFeedback, "图片编码失败", true);
+            return;
+          }
+          navigator.clipboard.write([new window.ClipboardItem({ "image/png": blob })])
+            .then(() => announceStatus(els.posterFeedback, "✓ 已复制海报图片到剪贴板，可直接粘贴发送", false))
+            .catch(() => announceStatus(els.posterFeedback, "浏览器未授权图片剪贴板（局域网 HTTP 常见），请直接下载 PNG", true));
+        }, "image/png");
+      });
+    }
+
+    if (els.copyReportMdBtn) {
+      els.copyReportMdBtn.addEventListener("click", () => {
+        const text = els.reportMarkdownCode ? els.reportMarkdownCode.textContent : "";
+        if (!text) return;
+        const onOk = () => announceStatus(els.textCopyFeedback, "✓ 已复制脱敏 Markdown 体检报告", false);
+        const onFail = () => announceStatus(els.textCopyFeedback, "复制失败，请点击下载 Markdown 文件", true);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(onOk).catch(() => {
+            try { fallbackCopy(text, onOk); } catch (e) { onFail(); }
+          });
+        } else {
+          try { fallbackCopy(text, onOk); } catch (e) { onFail(); }
+        }
+      });
+    }
+
+    if (els.downloadReportMdBtn) {
+      els.downloadReportMdBtn.addEventListener("click", () => {
+        const text = els.reportMarkdownCode ? els.reportMarkdownCode.textContent : "";
+        if (!text) return;
+        downloadBlob(new Blob([text], { type: "text/markdown;charset=utf-8" }), "NasVital-体检报告-" + dateStamp() + ".md");
+        announceStatus(els.textCopyFeedback, "✓ 已下载脱敏 Markdown 报告", false);
+      });
+    }
+
+    if (els.downloadReportJsonBtn) {
+      els.downloadReportJsonBtn.addEventListener("click", () => {
+        if (!state.reportData) return;
+        const raw = JSON.stringify(state.reportData, null, 2);
+        downloadBlob(new Blob([raw], { type: "application/json;charset=utf-8" }), "NasVital-体检快照-" + dateStamp() + ".json");
+        announceStatus(els.textCopyFeedback, "✓ 已下载脱敏 JSON 快照", false);
+      });
+    }
   }
 
   function loadDiskIO() {
@@ -2177,7 +3063,7 @@
           .catch((err) => setConn("crit", "连接断开", "手动扫描失败：" + err.message))
       : loadHealth();
 
-    return Promise.all([healthPromise, loadDiskIO(), loadSystem(), loadDeviceHistoryAndStats(), loadEvents()]).finally(() => {
+    return Promise.all([healthPromise, loadDiskIO(), loadSystem(), loadWriters(), loadDeviceHistoryAndStats(), loadEvents()]).finally(() => {
       if (forceScan && els.scanBtn) {
         els.scanBtn.disabled = false;
         els.scanBtn.classList.remove("is-spinning");
@@ -2197,6 +3083,7 @@
       const now = Date.now();
       loadDiskIO();
       loadSystem();
+      loadWriters();
       if (now - state.lastFetch.health >= Math.max(15000, state.refreshMs * 3)) loadHealth();
       if (now - state.lastFetch.history >= 60000) loadDeviceHistoryAndStats();
     }, state.refreshMs);
@@ -2260,6 +3147,23 @@
 
   // ---------- 交互绑定 ----------
 
+  document.querySelectorAll("[data-daily-io-days]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.dailyIoDays = Number(btn.getAttribute("data-daily-io-days")) || 30;
+      document.querySelectorAll("[data-daily-io-days]").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      loadDailyIOOnly();
+    });
+  });
+
+  if (els.dailyIoDeviceSelect) {
+    els.dailyIoDeviceSelect.addEventListener("change", () => {
+      state.dailyIoDevice = els.dailyIoDeviceSelect.value || "";
+      loadDailyIOOnly();
+    });
+  }
+
   document.querySelectorAll("[data-wear-days]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.wearDays = Number(btn.getAttribute("data-wear-days")) || 90;
@@ -2292,6 +3196,13 @@
       state.iopsTableOpen = !state.iopsTableOpen;
       els.iopsTableBtn.setAttribute("aria-expanded", String(state.iopsTableOpen));
       els.iopsTableWrap.hidden = !state.iopsTableOpen;
+    });
+  }
+  if (els.dailyIoTableBtn && els.dailyIoTableWrap) {
+    els.dailyIoTableBtn.addEventListener("click", () => {
+      state.dailyIoTableOpen = !state.dailyIoTableOpen;
+      els.dailyIoTableBtn.setAttribute("aria-expanded", String(state.dailyIoTableOpen));
+      els.dailyIoTableWrap.hidden = !state.dailyIoTableOpen;
     });
   }
   if (els.wearTableBtn && els.wearTableWrap) {
@@ -2346,6 +3257,7 @@
         state.enduranceFactor = val;
         try { localStorage.setItem("eg-endurance-x", String(val)); } catch (e) {}
         renderTopStats();
+        saveSettingsPayload({ endurance_factor: val }).catch(() => {});
       }
     });
   }
@@ -2373,10 +3285,14 @@
   initSectionNav();
   initDonate();
   initConsentFlow();
+  initSettingsModal();
+  initReportModal();
   initLiveControls();
 
-  refreshAllNow(false);
-  scheduleLiveLoop();
+  loadSettings().finally(() => {
+    refreshAllNow(false);
+    scheduleLiveLoop();
+  });
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && state.liveEnabled) {
