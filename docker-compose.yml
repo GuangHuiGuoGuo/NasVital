@@ -1,0 +1,24 @@
+# NasVital (EmmcGuard) 部署示例（兼容极空间 Compose 路径校验，无需手动挂载 /sys 或 /proc）
+# 1. 15688 是浏览器访问面板的端口，如被占用请更换
+# 2. ./data 用于保存历史趋势记录与首次声明确认状态，换机或重建容器时请保留这个目录
+# 3. Linux 容器默认自带 /sys 与 /proc 视图，程序自动只读采集；pid: host 用于在 bridge 模式下读取宿主机真实网卡吞吐
+services:
+  nasvital:
+    image: registry-1.docker.io/666uos/nasvital:latest
+    container_name: NasVital
+    restart: always
+    network_mode: bridge
+    pid: host
+    ports:
+      - "15688:5000"
+    volumes:
+      - ./data:/data
+    environment:
+      - TZ=Asia/Shanghai
+      # 多久扫描一次寿命寄存器与物理盘 SMART，默认 5 分钟足够
+      - EMMCGUARD_INTERVAL=5m
+      # 历史趋势保留多久
+      - EMMCGUARD_RETAIN=4320h
+    # 开启后可读取磁盘 SMART 信息（NVMe 寿命/温度/通电时长/坏道数），CPU/内存/网络/温度不受影响、默认即可用。
+    # 如果你的 NAS 不支持特权模式，删掉下面这一行也没关系，SMART 部分会降级展示基础容量与实时读写速率。
+    privileged: true

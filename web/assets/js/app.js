@@ -1,0 +1,2386 @@
+// NasVital / EmmcGuard 实时监控仪表盘前端
+(function () {
+  "use strict";
+
+  const LEVEL_LABEL = {
+    ok: "正常",
+    warn: "需要关注",
+    crit: "高危",
+    unknown: "暂无数据",
+  };
+
+  const EOL_SHORT = {
+    ok: "正常",
+    warn: "警告",
+    crit: "高危",
+    unknown: "无数据",
+  };
+
+  const PRE_EOL_LABEL = {
+    0: "未定义",
+    1: "正常 (0~80%)",
+    2: "警告 (80~90%)",
+    3: "紧急 (90~100%)",
+  };
+
+  const CAT_VARS = [
+    "var(--cat-1)",
+    "var(--cat-2)",
+    "var(--cat-3)",
+    "var(--cat-4)",
+    "var(--cat-5)",
+    "var(--cat-6)",
+    "var(--cat-7)",
+  ];
+
+  const DONATE_IMG = {
+    wechat: { src: "assets/img/donation/wechat-6uos.jpg", alt: "微信赞赏二维码" },
+    alipay: { src: "assets/img/donation/alipay-6uos.jpg", alt: "支付宝赞赏二维码" },
+  };
+
+  const els = {
+    connPill: document.getElementById("connPill"),
+    connText: document.getElementById("connText"),
+    connBanner: document.getElementById("connBanner"),
+    connBannerText: document.getElementById("connBannerText"),
+    connRetryBtn: document.getElementById("connRetryBtn"),
+    liveToggleBtn: document.getElementById("liveToggleBtn"),
+    refreshSelect: document.getElementById("refreshSelect"),
+    refreshFace: document.getElementById("refreshFace"),
+    scanBtn: document.getElementById("scanBtn"),
+    themeBtn: document.getElementById("themeBtn"),
+    themePanel: document.getElementById("themePanel"),
+    navScroller: document.getElementById("navScroller"),
+    sectionNav: document.getElementById("sectionNav"),
+    lastTickTime: document.getElementById("lastTickTime"),
+
+    devicePills: document.getElementById("devicePills"),
+    fleetSummaryPill: document.getElementById("fleetSummaryPill"),
+
+    enduranceSelect: document.getElementById("enduranceSelect"),
+    enduranceFace: document.getElementById("enduranceFace"),
+    lifespanDevTag: document.getElementById("lifespanDevTag"),
+    lifespanRingHost: document.getElementById("lifespanRingHost"),
+    lifespanRemainTime: document.getElementById("lifespanRemainTime"),
+    lifespanAdjustBadge: document.getElementById("lifespanAdjustBadge"),
+    lifespanRateVal: document.getElementById("lifespanRateVal"),
+    lifespanInstantVs24h: document.getElementById("lifespanInstantVs24h"),
+    lifespanBudgetVal: document.getElementById("lifespanBudgetVal"),
+    lifespanFootNote: document.getElementById("lifespanFootNote"),
+
+    statEolPanel: document.getElementById("statEolPanel"),
+    statEolRaw: document.getElementById("statEolRaw"),
+    statEolVal: document.getElementById("statEolVal"),
+    statEolSub: document.getElementById("statEolSub"),
+    statWriteRateHint: document.getElementById("statWriteRateHint"),
+    statWrite24Val: document.getElementById("statWrite24Val"),
+    statWrite24Unit: document.getElementById("statWrite24Unit"),
+    statWriteSpark: document.getElementById("statWriteSpark"),
+    statIopsHint: document.getElementById("statIopsHint"),
+    statDwpdVal: document.getElementById("statDwpdVal"),
+    statDwpdSub: document.getElementById("statDwpdSub"),
+    statTierBadge: document.getElementById("statTierBadge"),
+    statTierBody: document.getElementById("statTierBody"),
+
+    bpsWindowBadge: document.getElementById("bpsWindowBadge"),
+    bpsChartHost: document.getElementById("bpsChartHost"),
+    bpsLegendHost: document.getElementById("bpsLegendHost"),
+    bpsTableBtn: document.getElementById("bpsTableBtn"),
+    bpsTableWrap: document.getElementById("bpsTableWrap"),
+
+    iopsWindowBadge: document.getElementById("iopsWindowBadge"),
+    iopsChartHost: document.getElementById("iopsChartHost"),
+    iopsLegendHost: document.getElementById("iopsLegendHost"),
+    iopsTableBtn: document.getElementById("iopsTableBtn"),
+    iopsTableWrap: document.getElementById("iopsTableWrap"),
+
+    partTopHint: document.getElementById("partTopHint"),
+    partCompareHost: document.getElementById("partCompareHost"),
+
+    wearWindowBadge: document.getElementById("wearWindowBadge"),
+    wearChartHost: document.getElementById("wearChartHost"),
+    wearLegendHost: document.getElementById("wearLegendHost"),
+    wearTableBtn: document.getElementById("wearTableBtn"),
+    wearTableWrap: document.getElementById("wearTableWrap"),
+
+    diagBadge: document.getElementById("diagBadge"),
+    diagBody: document.getElementById("diagBody"),
+
+    sysUptimePill: document.getElementById("sysUptimePill"),
+    sysLoadAvgPill: document.getElementById("sysLoadAvgPill"),
+    sysCpuCoresHint: document.getElementById("sysCpuCoresHint"),
+    sysCpuVal: document.getElementById("sysCpuVal"),
+    sysCpuBreakSub: document.getElementById("sysCpuBreakSub"),
+    sysMemTotalHint: document.getElementById("sysMemTotalHint"),
+    sysMemVal: document.getElementById("sysMemVal"),
+    sysMemDetailSub: document.getElementById("sysMemDetailSub"),
+    sysProcsHint: document.getElementById("sysProcsHint"),
+    sysLoadVal: document.getElementById("sysLoadVal"),
+    sysLoadSub: document.getElementById("sysLoadSub"),
+    sysNicHint: document.getElementById("sysNicHint"),
+    sysNetRxVal: document.getElementById("sysNetRxVal"),
+    sysNetTxVal: document.getElementById("sysNetTxVal"),
+    sysTempSummarySub: document.getElementById("sysTempSummarySub"),
+    sysLoadWindowBadge: document.getElementById("sysLoadWindowBadge"),
+    sysLoadChartHost: document.getElementById("sysLoadChartHost"),
+    sysLoadLegendHost: document.getElementById("sysLoadLegendHost"),
+    sysLoadTableBtn: document.getElementById("sysLoadTableBtn"),
+    sysLoadTableWrap: document.getElementById("sysLoadTableWrap"),
+    sysNetWindowBadge: document.getElementById("sysNetWindowBadge"),
+    sysNetChartHost: document.getElementById("sysNetChartHost"),
+    sysNetLegendHost: document.getElementById("sysNetLegendHost"),
+    sysNetTableBtn: document.getElementById("sysNetTableBtn"),
+    sysNetTableWrap: document.getElementById("sysNetTableWrap"),
+    sysTempBadge: document.getElementById("sysTempBadge"),
+    sysSensorsBody: document.getElementById("sysSensorsBody"),
+
+    diskSummaryPills: document.getElementById("diskSummaryPills"),
+    disksHealthGrid: document.getElementById("disksHealthGrid"),
+
+    trendSummaryPills: document.getElementById("trendSummaryPills"),
+    heatmapContainer: document.getElementById("heatmapContainer"),
+    monthlyChart: document.getElementById("monthlyChart"),
+    monthlyTableToggle: document.getElementById("monthlyTableToggle"),
+    monthlyTableWrap: document.getElementById("monthlyTableWrap"),
+    eventScopeAll: document.getElementById("eventScopeAll"),
+    eventScopeCurrent: document.getElementById("eventScopeCurrent"),
+    eventList: document.getElementById("eventList"),
+
+    verText: document.getElementById("verText"),
+    lastScan: document.getElementById("lastScan"),
+    consentFooterBtn: document.getElementById("consentFooterBtn"),
+    donateFab: document.getElementById("donateFab"),
+    donateFooterBtn: document.getElementById("donateFooterBtn"),
+    donateModal: document.getElementById("donateModal"),
+    donateQr: document.getElementById("donateQr"),
+    consentModal: document.getElementById("consentModal"),
+    consentCloseForm: document.getElementById("consentCloseForm"),
+    consentStatusPill: document.getElementById("consentStatusPill"),
+    consentAgreeCheck: document.getElementById("consentAgreeCheck"),
+    consentErrorMsg: document.getElementById("consentErrorMsg"),
+    consentConfirmBtn: document.getElementById("consentConfirmBtn"),
+    chartTooltip: document.getElementById("chartTooltip"),
+  };
+
+  const state = {
+    liveEnabled: true,
+    refreshMs: 5000,
+    enduranceFactor: 1000,
+    liveTimer: null,
+    overall: "unknown",
+    generatedAt: null,
+    devices: [],
+    diskIO: [],
+    system: null,
+    currentDevice: null,
+    wearDays: 90,
+    partCompareMode: "24h",
+    diskFilter: "all",
+    eventScope: "all",
+    bpsTableOpen: false,
+    iopsTableOpen: false,
+    wearTableOpen: false,
+    sysLoadTableOpen: false,
+    sysNetTableOpen: false,
+    monthlyTableOpen: false,
+    consentAccepted: false,
+    consentAcceptedAt: "",
+    consentMandatory: false,
+    isolatedSeries: { bps: null, iops: null, wear: null, sysload: null, sysnet: null },
+    activeHoverChart: null,
+    historyAbort: null,
+    lastFetch: { health: 0, io: 0, system: 0, history: 0, events: 0 },
+  };
+
+  // ---------- 基础格式化工具 ----------
+
+  function safeLevel(level) {
+    return level === "ok" || level === "warn" || level === "crit" ? level : "unknown";
+  }
+
+  function escapeHtml(s) {
+    if (s == null) return "";
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    }[c]));
+  }
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return (
+      d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " +
+      pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds())
+    );
+  }
+
+  function fmtShortDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+
+  function fmtClock(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+  }
+
+  function fmtNowClock() {
+    const d = new Date();
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+  }
+
+  function fmtBytesPerSec(v) {
+    if (v == null || Number.isNaN(v)) return "—";
+    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(2) + " MB/s";
+    if (v >= 1024) return (v / 1024).toFixed(1) + " KB/s";
+    return v.toFixed(2).replace(/\.00$/, "") + " B/s";
+  }
+
+  function fmtMiBParts(v) {
+    if (v == null || Number.isNaN(v)) return { num: "—", unit: "" };
+    if (v === 0) return { num: "0.00", unit: "B" };
+    if (v >= 1024) return { num: (v / 1024).toFixed(2), unit: "GiB" };
+    return { num: v.toFixed(2), unit: "MiB" };
+  }
+
+  function fmtMiB(v) {
+    const p = fmtMiBParts(v);
+    return p.unit ? p.num + " " + p.unit : p.num;
+  }
+
+  function fmtIops(v) {
+    if (v == null || Number.isNaN(v)) return "—";
+    return v.toFixed(1) + " io/s";
+  }
+
+  function levelRank(l) {
+    return { unknown: 0, ok: 1, warn: 2, crit: 3 }[l] || 0;
+  }
+
+  function typLevel(v) {
+    if (v == null || v <= 0) return "unknown";
+    if (v >= 11) return "crit";
+    if (v >= 9) return "warn";
+    return "ok";
+  }
+
+  function typLabel(v) {
+    if (v == null || v < 0) return "不支持";
+    if (v === 0) return "暂无数据";
+    if (v >= 11) return "第 " + v + " 档 · 超出上限";
+    return "第 " + v + " 档 · " + (v - 1) * 10 + "%~" + v * 10 + "%";
+  }
+
+  function typShort(v) {
+    if (v == null || v < 0) return "不支持";
+    if (v === 0) return "无数据";
+    if (v >= 11) return "超限(" + v + ")";
+    return v + "档 (" + (v - 1) * 10 + "~" + v * 10 + "%)";
+  }
+
+  function typWidth(v) {
+    if (v == null || v < 1) return 0;
+    return (Math.min(v, 11) / 11) * 100;
+  }
+
+  function levelIconSvg(level) {
+    const lvl = safeLevel(level);
+    if (lvl === "ok") {
+      return '<svg class="i sm" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>';
+    }
+    if (lvl === "warn") {
+      return '<svg class="i sm" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>';
+    }
+    if (lvl === "crit") {
+      return '<svg class="i sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg>';
+    }
+    return '<svg class="i sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12v.01"/></svg>';
+  }
+
+  function dwpdClass(v) {
+    if (v == null) return "unknown";
+    if (v >= 1) return "crit";
+    if (v >= 0.3) return "warn";
+    return "ok";
+  }
+
+  function copyText(text, btnEl) {
+    const done = () => {
+      if (!btnEl) return;
+      const orig = btnEl.textContent;
+      btnEl.textContent = "已复制";
+      setTimeout(() => { btnEl.textContent = orig; }, 1600);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+
+  function fallbackCopy(text, done) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    ta.remove();
+    done();
+  }
+
+  function markTick() {
+    if (els.lastTickTime) els.lastTickTime.textContent = fmtNowClock();
+  }
+
+  // ---------- Tooltip ----------
+
+  function showTooltip(clientX, clientY, html) {
+    const tt = els.chartTooltip;
+    if (!tt) return;
+    tt.innerHTML = html;
+    tt.hidden = false;
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = tt.getBoundingClientRect();
+    let left = clientX + 14;
+    let top = clientY - rect.height - 12;
+    if (left + rect.width > vw - 12) left = clientX - rect.width - 14;
+    if (left < 12) left = 12;
+    if (top < 12) top = clientY + 18;
+    if (top + rect.height > vh - 12) top = vh - rect.height - 12;
+    tt.style.left = left + "px";
+    tt.style.top = top + "px";
+  }
+
+  function showTooltipForEl(el, html) {
+    const r = el.getBoundingClientRect();
+    showTooltip(r.left + r.width / 2, r.top, html);
+  }
+
+  function hideTooltip() {
+    if (els.chartTooltip) els.chartTooltip.hidden = true;
+  }
+
+  // ---------- 连接状态与错误横幅 ----------
+
+  function setConn(kind, pillText, bannerText) {
+    const safeKind = safeLevel(kind);
+    if (els.connPill) els.connPill.className = "status-pill " + safeKind;
+    if (els.connText) els.connText.textContent = pillText;
+    if (els.connBanner && els.connBannerText) {
+      if (bannerText) {
+        els.connBannerText.textContent = bannerText;
+        els.connBanner.hidden = false;
+      } else {
+        els.connBanner.hidden = true;
+        els.connBannerText.textContent = "";
+      }
+    }
+  }
+
+  // ---------- 主题切换 ----------
+
+  function getTheme() {
+    let palette = "gold";
+    let modePref = "dark";
+    try {
+      const p = localStorage.getItem("eg-palette");
+      const m = localStorage.getItem("eg-mode-pref");
+      if (p === "gold" || p === "mint") palette = p;
+      if (m === "dark" || m === "light" || m === "auto") modePref = m;
+    } catch (e) {}
+    return { palette, modePref };
+  }
+
+  function resolveMode(modePref) {
+    if (modePref === "auto") {
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    return modePref;
+  }
+
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-palette", t.palette);
+    document.documentElement.setAttribute("data-mode", resolveMode(t.modePref));
+    try {
+      localStorage.setItem("eg-palette", t.palette);
+      localStorage.setItem("eg-mode-pref", t.modePref);
+    } catch (e) {}
+    document.querySelectorAll("[data-set-palette]").forEach((b) => {
+      const active = b.getAttribute("data-set-palette") === t.palette;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", String(active));
+    });
+    document.querySelectorAll("[data-set-mode]").forEach((b) => {
+      const active = b.getAttribute("data-set-mode") === t.modePref;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  function initTheme() {
+    applyTheme(getTheme());
+
+    document.querySelectorAll("[data-set-palette]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const t = getTheme();
+        t.palette = b.getAttribute("data-set-palette");
+        applyTheme(t);
+      });
+    });
+    document.querySelectorAll("[data-set-mode]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const t = getTheme();
+        t.modePref = b.getAttribute("data-set-mode");
+        applyTheme(t);
+      });
+    });
+
+    if (window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const onChange = () => {
+        const t = getTheme();
+        if (t.modePref === "auto") applyTheme(t);
+      };
+      if (mq.addEventListener) mq.addEventListener("change", onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+
+    const btn = els.themeBtn;
+    const panel = els.themePanel;
+    if (!btn || !panel) return;
+
+    const hasNativePopover = Object.hasOwn(HTMLElement.prototype, "popover");
+    if (hasNativePopover) {
+      btn.setAttribute("popovertarget", "themePanel");
+      panel.addEventListener("toggle", (e) => {
+        btn.setAttribute("aria-expanded", String(e.newState === "open"));
+      });
+    } else {
+      panel.removeAttribute("popover");
+      const setOpen = (open) => {
+        panel.classList.toggle("open", open);
+        btn.setAttribute("aria-expanded", String(open));
+      };
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setOpen(!panel.classList.contains("open"));
+      });
+      document.addEventListener("click", (e) => {
+        if (panel.classList.contains("open") && !panel.contains(e.target) && !btn.contains(e.target)) {
+          setOpen(false);
+        }
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && panel.classList.contains("open")) {
+          setOpen(false);
+          btn.focus();
+        }
+      });
+    }
+  }
+
+  // ---------- 区块锚点导航（避免滚轮被 scrollIntoView 抢占） ----------
+
+  function initSectionNav() {
+    const nav = els.sectionNav;
+    if (!nav) return;
+    const scroller = els.navScroller;
+    const links = Array.from(nav.querySelectorAll(".nav-pill"));
+    const setActive = (id, syncHorizontalScroll) => {
+      links.forEach((a) => {
+        const match = a.getAttribute("data-sec") === id;
+        a.classList.toggle("active", match);
+        if (match && syncHorizontalScroll && scroller && scroller.scrollWidth > scroller.clientWidth) {
+          const left = a.offsetLeft - scroller.scrollLeft;
+          const right = left + a.offsetWidth;
+          if (left < 0) scroller.scrollLeft += left - 12;
+          else if (right > scroller.clientWidth) scroller.scrollLeft += right - scroller.clientWidth + 12;
+        }
+      });
+    };
+
+    links.forEach((a) => {
+      a.addEventListener("click", (e) => {
+        const id = a.getAttribute("data-sec");
+        const target = id ? document.getElementById(id) : null;
+        if (!target) return;
+        e.preventDefault();
+        setActive(id, true);
+        const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      });
+    });
+
+    if (typeof IntersectionObserver !== "undefined") {
+      const sections = links.map((a) => document.getElementById(a.getAttribute("data-sec"))).filter(Boolean);
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) setActive(entry.target.id, true);
+        });
+      }, { rootMargin: "-25% 0px -60% 0px", threshold: 0 });
+      sections.forEach((sec) => observer.observe(sec));
+
+      if (scroller && !CSS.supports("animation-timeline", "scroll()") && links.length >= 2) {
+        const first = links[0];
+        const last = links[links.length - 1];
+        const sObs = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.target === first) scroller.classList.toggle("more-start", entry.intersectionRatio < 1);
+            if (entry.target === last) scroller.classList.toggle("more-end", entry.intersectionRatio < 1);
+          });
+        }, { root: scroller, threshold: 1, rootMargin: "2px" });
+        sObs.observe(first);
+        sObs.observe(last);
+      }
+    }
+  }
+
+  // ---------- 首次部署同意与免责声明弹窗 ----------
+
+  function openConsentModal(mandatory) {
+    const dialog = els.consentModal;
+    if (!dialog) return;
+    state.consentMandatory = mandatory;
+    dialog.setAttribute("closedby", mandatory ? "none" : "any");
+
+    if (els.consentCloseForm) els.consentCloseForm.hidden = mandatory;
+    if (els.consentErrorMsg) {
+      els.consentErrorMsg.hidden = true;
+      els.consentErrorMsg.textContent = "";
+    }
+    if (els.consentStatusPill) {
+      if (!mandatory && state.consentAccepted) {
+        els.consentStatusPill.className = "status-badge ok";
+        els.consentStatusPill.textContent = state.consentAcceptedAt
+          ? "已于 " + fmtDateTime(state.consentAcceptedAt) + " 确认"
+          : "已确认声明";
+      } else {
+        els.consentStatusPill.className = "status-badge warn";
+        els.consentStatusPill.textContent = "首次部署必读声明";
+      }
+    }
+    if (els.consentAgreeCheck) {
+      els.consentAgreeCheck.checked = !mandatory && state.consentAccepted;
+    }
+    if (els.consentConfirmBtn) {
+      els.consentConfirmBtn.textContent = mandatory ? "同意并进入仪表盘" : "已知晓并返回面板";
+      els.consentConfirmBtn.disabled = mandatory && !(els.consentAgreeCheck && els.consentAgreeCheck.checked);
+    }
+
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+  }
+
+  function initConsentFlow() {
+    const dialog = els.consentModal;
+    if (!dialog) return;
+
+    if (els.consentAgreeCheck && els.consentConfirmBtn) {
+      els.consentAgreeCheck.addEventListener("change", () => {
+        if (state.consentMandatory) {
+          els.consentConfirmBtn.disabled = !els.consentAgreeCheck.checked;
+        }
+        if (els.consentAgreeCheck.checked && els.consentErrorMsg) {
+          els.consentErrorMsg.hidden = true;
+        }
+      });
+    }
+
+    const showMandatoryErr = () => {
+      if (els.consentErrorMsg) {
+        els.consentErrorMsg.textContent = "首次部署使用需阅读并勾选确认以上免责声明。";
+        els.consentErrorMsg.hidden = false;
+      }
+    };
+
+    dialog.addEventListener("cancel", (e) => {
+      if (state.consentMandatory) {
+        e.preventDefault();
+        showMandatoryErr();
+      }
+    });
+
+    dialog.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && state.consentMandatory) {
+        e.preventDefault();
+        showMandatoryErr();
+      }
+    });
+
+    dialog.addEventListener("pointerdown", (e) => {
+      if (e.target === dialog && state.consentMandatory) {
+        showMandatoryErr();
+      }
+    });
+
+    if (els.consentConfirmBtn) {
+      els.consentConfirmBtn.addEventListener("click", () => {
+        if (!state.consentMandatory) {
+          if (typeof dialog.close === "function") dialog.close();
+          else dialog.removeAttribute("open");
+          return;
+        }
+        if (!(els.consentAgreeCheck && els.consentAgreeCheck.checked)) {
+          if (els.consentErrorMsg) {
+            els.consentErrorMsg.textContent = "请先勾选同意上述使用与免责声明。";
+            els.consentErrorMsg.hidden = false;
+          }
+          return;
+        }
+        els.consentConfirmBtn.disabled = true;
+        els.consentConfirmBtn.textContent = "正在记录确认…";
+        fetch("/api/consent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ accepted: true, version: "1" }),
+        })
+          .then((r) => {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+          })
+          .then((res) => {
+            state.consentAccepted = Boolean(res.accepted);
+            state.consentAcceptedAt = res.accepted_at || "";
+            state.consentMandatory = false;
+            if (typeof dialog.close === "function") dialog.close();
+            else dialog.removeAttribute("open");
+          })
+          .catch((err) => {
+            els.consentConfirmBtn.disabled = false;
+            els.consentConfirmBtn.textContent = "同意并进入仪表盘";
+            if (els.consentErrorMsg) {
+              els.consentErrorMsg.textContent = "保存确认状态失败（" + err.message + "），请重试。";
+              els.consentErrorMsg.hidden = false;
+            }
+          });
+      });
+    }
+
+    if (els.consentFooterBtn) {
+      els.consentFooterBtn.addEventListener("click", () => openConsentModal(false));
+    }
+
+    fetch("/api/consent", { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then((res) => {
+        state.consentAccepted = Boolean(res && res.accepted);
+        state.consentAcceptedAt = (res && res.accepted_at) || "";
+        if (!state.consentAccepted) {
+          openConsentModal(true);
+        }
+      })
+      .catch(() => {});
+  }
+
+  // ---------- 赞赏弹窗 ----------
+
+  function initDonate() {
+    const dialog = els.donateModal;
+    if (!dialog) return;
+
+    const openDialog = () => {
+      if (typeof dialog.showModal === "function") {
+        if (!dialog.open) dialog.showModal();
+      } else {
+        dialog.setAttribute("open", "");
+      }
+    };
+
+    if (els.donateFab) els.donateFab.addEventListener("click", openDialog);
+    if (els.donateFooterBtn) els.donateFooterBtn.addEventListener("click", openDialog);
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let downOut = false;
+      dialog.addEventListener("pointerdown", (e) => { downOut = outside(e); });
+      dialog.addEventListener("pointerup", (e) => {
+        if (downOut && outside(e)) dialog.close();
+        downOut = false;
+      });
+    }
+
+    document.querySelectorAll("[data-donate-tab]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll("[data-donate-tab]").forEach((t) => {
+          const active = t === tab;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", String(active));
+        });
+        const key = tab.getAttribute("data-donate-tab");
+        const cfg = DONATE_IMG[key];
+        if (els.donateQr && cfg) {
+          els.donateQr.src = cfg.src;
+          els.donateQr.alt = cfg.alt;
+        }
+      });
+    });
+  }
+
+  // ---------- 设备切换胶囊 ----------
+
+  function getActiveDevice() {
+    if (!state.devices.length) return null;
+    return state.devices.find((d) => d.name === state.currentDevice) || state.devices[0];
+  }
+
+  function renderDevicePills() {
+    const devices = state.devices || [];
+    if (els.fleetSummaryPill) {
+      const counts = { ok: 0, warn: 0, crit: 0 };
+      devices.forEach((d) => {
+        const lvl = safeLevel(d.health && d.health.level);
+        if (counts[lvl] != null) counts[lvl]++;
+      });
+      els.fleetSummaryPill.textContent = devices.length
+        ? "共 " + devices.length + " 块 eMMC（正常 " + counts.ok + " · 关注 " + counts.warn + " · 高危 " + counts.crit + "）"
+        : "未检测到 eMMC";
+    }
+
+    if (!els.devicePills) return;
+    if (!devices.length) {
+      els.devicePills.innerHTML = "";
+      return;
+    }
+
+    els.devicePills.innerHTML = devices.map((d) => {
+      const active = d.name === state.currentDevice;
+      const lvl = safeLevel(d.health && d.health.level);
+      const worstTyp = Math.max(d.life_time_typ_a || 0, d.life_time_typ_b || 0);
+      const remain = worstTyp >= 11 ? "0%" : (d.health && d.health.used_percent >= 0 ? Math.max(0, 100 - d.health.used_percent) + "%" : "—");
+      return (
+        '<button class="dev-pill" type="button" data-pick-dev="' + escapeHtml(d.name) + '" aria-pressed="' + active + '">' +
+          '<span class="dev-pill-dot ' + lvl + '" aria-hidden="true"></span>' +
+          "<span>" + escapeHtml(d.name) + "</span>" +
+          '<span class="mini muted">' + escapeHtml(EOL_SHORT[lvl] + " · 余" + remain) + "</span>" +
+        "</button>"
+      );
+    }).join("");
+
+    els.devicePills.querySelectorAll("[data-pick-dev]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const name = btn.getAttribute("data-pick-dev");
+        if (name && name !== state.currentDevice) {
+          state.currentDevice = name;
+          state.isolatedSeries = { bps: null, iops: null, wear: null };
+          renderAllDeviceViews();
+          loadDeviceHistoryAndStats();
+          if (state.eventScope === "current") loadEvents();
+        }
+      });
+    });
+  }
+
+  // ---------- Row 1: 4 大 Stat 面板 ----------
+
+  function miniAreaSparkSvg(vals, color) {
+    if (!vals || vals.length < 2) return "";
+    const w = 240;
+    const h = 22;
+    const max = Math.max(1, ...vals);
+    const stepX = w / (vals.length - 1);
+    const coords = vals.map((v, i) => [i * stepX, h - 2 - (Math.max(0, v) / max) * (h - 4)]);
+    const linePath = coords.map((c, i) => (i === 0 ? "M" : "L") + c[0].toFixed(1) + " " + c[1].toFixed(1)).join(" ");
+    const areaPath = linePath + " L " + w + " " + h + " L 0 " + h + " Z";
+    return (
+      '<svg viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+        '<path d="' + areaPath + '" fill="' + color + '" opacity="0.2"></path>' +
+        '<path d="' + linePath + '" fill="none" stroke="' + color + '" stroke-width="1.6"></path>' +
+      "</svg>"
+    );
+  }
+
+  function fmtBytesTotal(bytes) {
+    if (bytes == null || Number.isNaN(bytes) || bytes <= 0) return "—";
+    if (bytes >= 1e12) return (bytes / 1e12).toFixed(1) + " TB";
+    if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + " GB";
+    return (bytes / 1e6).toFixed(0) + " MB";
+  }
+
+  function fmtBytesPerDay(bytesPerDay) {
+    if (bytesPerDay == null || Number.isNaN(bytesPerDay) || bytesPerDay <= 0) return "0 B/天";
+    if (bytesPerDay >= 1024 * 1024 * 1024) return (bytesPerDay / (1024 * 1024 * 1024)).toFixed(2) + " GiB/天";
+    if (bytesPerDay >= 1024 * 1024) return (bytesPerDay / (1024 * 1024)).toFixed(1) + " MiB/天";
+    if (bytesPerDay >= 1024) return (bytesPerDay / 1024).toFixed(1) + " KiB/天";
+    return Math.round(bytesPerDay) + " B/天";
+  }
+
+  function fmtRemainDays(days) {
+    if (days == null || Number.isNaN(days)) return "—";
+    if (days <= 0) return "0 天";
+    if (days < 1) return "约 " + Math.max(1, Math.round(days * 24)) + " 小时";
+    if (days < 45) return "约 " + days.toFixed(1).replace(/\.0$/, "") + " 天";
+    if (days < 365) return "约 " + (days / 30.4375).toFixed(1) + " 个月";
+    if (days <= 36500) return "约 " + (days / 365.25).toFixed(1) + " 年";
+    return "> 100 年";
+  }
+
+  function calcRemainingLifespan(dev, disk, enduranceFactor) {
+    const worstTyp = Math.max(dev.life_time_typ_a || 0, dev.life_time_typ_b || 0);
+    const usedPct = dev.health && dev.health.used_percent >= 0 ? dev.health.used_percent : null;
+    const remainPct = worstTyp >= 11 ? 0 : (usedPct != null ? Math.max(0, 100 - usedPct) : null);
+    const sizeBytes = Number(dev.size_bytes) || 0;
+    const totalRatedBytes = sizeBytes > 0 ? sizeBytes * enduranceFactor : 0;
+    const remainFrac = remainPct != null ? remainPct / 100 : (dev.pre_eol_info === 1 ? 0.5 : null);
+    const remainBytes = (totalRatedBytes > 0 && remainFrac != null) ? totalRatedBytes * remainFrac : null;
+
+    const sampleWinSec = Math.max(1, Number(disk && disk.sample_window_seconds) || 86400);
+    const write24hBytes = disk ? Math.max(0, Number(disk.write_mib_24h) || 0) * 1024 * 1024 : 0;
+    const instantBps = disk ? Math.max(0, Number(disk.write_bytes_per_sec) || 0) : 0;
+    const dailyFrom24h = disk && sampleWinSec >= 30 ? write24hBytes * (86400 / Math.min(86400, sampleWinSec)) : 0;
+    const dailyFromInstant = instantBps * 86400;
+    const instantWeight = sampleWinSec < 60 ? 1.0 : sampleWinSec < 3600 ? 0.55 : 0.35;
+    const effectiveDailyBytes = dailyFromInstant * instantWeight + dailyFrom24h * (1 - instantWeight);
+
+    const baseLvl = safeLevel(dev.health && dev.health.level);
+    let timeText = "暂无数据";
+    let level = baseLvl;
+    let adjText = "等待采样数据";
+    let adjLevel = "unknown";
+
+    if (worstTyp >= 11 || remainFrac === 0) {
+      timeText = "0 天";
+      level = "crit";
+      adjText = "已超厂商预估上限（0x0B+）· 需立即备份迁移";
+      adjLevel = "crit";
+    } else if (!sizeBytes || remainFrac == null || !disk) {
+      timeText = "等待容量/写入采样";
+      level = "unknown";
+      adjText = "需获取设备容量及 /proc 写入计数";
+      adjLevel = "unknown";
+    } else if (effectiveDailyBytes < 512) {
+      timeText = "> 100 年";
+      level = "ok";
+      adjText = "当前写入极低 · 寿命余量充沛";
+      adjLevel = "ok";
+    } else {
+      const days = remainBytes / effectiveDailyBytes;
+      timeText = fmtRemainDays(days);
+      if (days < 90) level = "crit";
+      else if (days < 365 && level === "ok") level = "warn";
+
+      if (dailyFrom24h > 0 && dailyFromInstant > dailyFrom24h * 2.5) {
+        adjText = "瞬时高写加速损耗 · 预估实时下调";
+        adjLevel = "crit";
+      } else if (dailyFrom24h > 0 && dailyFromInstant > dailyFrom24h * 1.25) {
+        adjText = "当前写入偏高 · 预估动态收紧";
+        adjLevel = "warn";
+      } else if (dailyFrom24h > 0 && dailyFromInstant < dailyFrom24h * 0.8) {
+        adjText = "当前写入放缓 · 剩余时长回升";
+        adjLevel = "ok";
+      } else {
+        adjText = "实时速率与日均负荷基本持平";
+        adjLevel = "ok";
+      }
+    }
+
+    return {
+      remainPct,
+      remainBytes,
+      totalRatedBytes,
+      effectiveDailyBytes,
+      dailyFrom24h,
+      dailyFromInstant,
+      instantBps,
+      write24hBytes,
+      timeText,
+      level,
+      adjText,
+      adjLevel,
+      worstTyp,
+    };
+  }
+
+  function lifespanRingSvg(pct, lvl) {
+    const radius = 38;
+    const circ = 2 * Math.PI * radius;
+    const validPct = pct != null ? Math.min(100, Math.max(0, pct)) : 0;
+    const offset = circ * (1 - validPct / 100);
+    const labelPct = pct != null ? pct + "%" : "--";
+    return (
+      '<svg class="lifespan-ring-svg" viewBox="0 0 96 96" aria-hidden="true">' +
+        '<circle class="lifespan-ring-bg" cx="48" cy="48" r="' + radius + '"></circle>' +
+        '<circle class="lifespan-ring-arc ' + safeLevel(lvl) + '" cx="48" cy="48" r="' + radius + '" stroke-dasharray="' + circ.toFixed(1) + '" stroke-dashoffset="' + offset.toFixed(1) + '"></circle>' +
+      "</svg>" +
+      '<div class="lifespan-ring-center">' +
+        '<strong class="lifespan-ring-pct">' + escapeHtml(labelPct) + "</strong>" +
+        '<span class="lifespan-ring-sub">剩余健康</span>' +
+      "</div>"
+    );
+  }
+
+  function renderTopStats() {
+    const dev = getActiveDevice();
+    const diskGroup = getActiveDiskGroup();
+    const disk = diskGroup ? diskGroup.disk : null;
+
+    if (dev) {
+      const lvl = safeLevel(dev.health && dev.health.level);
+      const worstTyp = Math.max(dev.life_time_typ_a || 0, dev.life_time_typ_b || 0);
+      const calc = calcRemainingLifespan(dev, disk, state.enduranceFactor);
+
+      if (els.lifespanDevTag) {
+        els.lifespanDevTag.textContent = dev.name + (dev.model ? " · " + dev.model : "");
+      }
+      if (els.lifespanRingHost) {
+        els.lifespanRingHost.innerHTML = lifespanRingSvg(calc.remainPct, calc.level);
+      }
+      if (els.lifespanRemainTime) {
+        els.lifespanRemainTime.textContent = calc.timeText;
+        els.lifespanRemainTime.className = "lifespan-big " + calc.level;
+      }
+      if (els.lifespanAdjustBadge) {
+        els.lifespanAdjustBadge.textContent = calc.adjText;
+        els.lifespanAdjustBadge.className = "lifespan-adj-badge " + calc.adjLevel;
+      }
+      if (els.lifespanRateVal) {
+        els.lifespanRateVal.textContent = disk ? fmtBytesPerDay(calc.effectiveDailyBytes) : "—";
+      }
+      if (els.lifespanInstantVs24h) {
+        els.lifespanInstantVs24h.textContent = disk
+          ? fmtBytesPerSec(disk.write_bytes_per_sec) + " · " + fmtMiB(disk.write_mib_24h)
+          : "—";
+      }
+      if (els.lifespanBudgetVal) {
+        if (calc.totalRatedBytes > 0) {
+          const remStr = calc.remainBytes != null ? fmtBytesTotal(calc.remainBytes) : "—";
+          const totStr = fmtBytesTotal(calc.totalRatedBytes);
+          const remParts = remStr.split(" ");
+          const totParts = totStr.split(" ");
+          els.lifespanBudgetVal.textContent = remParts.length === 2 && totParts.length === 2 && remParts[1] === totParts[1]
+            ? remParts[0] + " / " + totParts[0] + " " + totParts[1]
+            : remStr + " / " + totStr;
+        } else {
+          els.lifespanBudgetVal.textContent = "容量未知";
+        }
+      }
+
+      els.statEolPanel.className = "gpanel stat-panel status-solid " + lvl;
+      els.statEolVal.textContent = EOL_SHORT[lvl] || "无数据";
+      els.statEolRaw.textContent = dev.raw_pre_eol_info ? "EOL " + dev.raw_pre_eol_info : "—";
+      if (worstTyp >= 11 && dev.pre_eol_info === 1) {
+        els.statEolSub.textContent = "固件预寿命仍报正常，但 life_time 已超上限";
+      } else {
+        els.statEolSub.textContent = dev.health && dev.health.level_label ? dev.health.level_label : "暂无结论";
+      }
+
+      if (els.statTierBadge) {
+        els.statTierBadge.textContent = worstTyp > 0 ? "最高 " + typShort(worstTyp) : "无读数";
+      }
+      if (els.statTierBody) {
+        els.statTierBody.innerHTML =
+          '<div class="dev-bars">' +
+            '<div class="bar-row"><span class="lab">SLC (A)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_a) + '" style="width:' + typWidth(dev.life_time_typ_a).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_a)) + "</span></div>" +
+            '<div class="bar-row"><span class="lab">主存 (B)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_b) + '" style="width:' + typWidth(dev.life_time_typ_b).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_b)) + "</span></div>" +
+          "</div>";
+      }
+    } else {
+      if (els.lifespanDevTag) els.lifespanDevTag.textContent = "未发现设备";
+      if (els.lifespanRingHost) els.lifespanRingHost.innerHTML = lifespanRingSvg(null, "unknown");
+      if (els.lifespanRemainTime) {
+        els.lifespanRemainTime.textContent = "未检测设备";
+        els.lifespanRemainTime.className = "lifespan-big unknown";
+      }
+      if (els.lifespanAdjustBadge) {
+        els.lifespanAdjustBadge.textContent = "需只读挂载主机 /sys";
+        els.lifespanAdjustBadge.className = "lifespan-adj-badge unknown";
+      }
+      if (els.lifespanRateVal) els.lifespanRateVal.textContent = "—";
+      if (els.lifespanInstantVs24h) els.lifespanInstantVs24h.textContent = "—";
+      if (els.lifespanBudgetVal) els.lifespanBudgetVal.textContent = "—";
+
+      els.statEolPanel.className = "gpanel stat-panel status-solid unknown";
+      els.statEolVal.textContent = "未检测";
+      els.statEolRaw.textContent = "—";
+      els.statEolSub.textContent = "需只读挂载主机 /sys";
+      if (els.statTierBadge) els.statTierBadge.textContent = "—";
+      if (els.statTierBody) els.statTierBody.innerHTML = '<div class="empty-inline">暂无设备寄存器</div>';
+    }
+
+    if (disk) {
+      const parts24 = fmtMiBParts(disk.write_mib_24h);
+      els.statWrite24Val.textContent = parts24.num;
+      els.statWrite24Unit.textContent = parts24.unit;
+      els.statWriteRateHint.textContent = "速率 " + fmtBytesPerSec(disk.write_bytes_per_sec);
+      els.statWriteSpark.innerHTML = miniAreaSparkSvg((disk.series || []).map((p) => Number(p.bps) || 0), "var(--good)");
+
+      const dwpd = disk.dwpd_24h;
+      const dCls = dwpdClass(dwpd);
+      els.statDwpdVal.textContent = dwpd != null ? dwpd.toFixed(3) : "—";
+      els.statDwpdVal.className = "stat-big " + dCls;
+      els.statIopsHint.textContent = fmtIops(disk.iops);
+      els.statDwpdSub.textContent = dwpd == null ? "容量未知" : dwpd >= 1 ? "高负荷狂写，需立即排查" : dwpd >= 0.3 ? "写入偏高，建议关注日志" : "温和写入负荷";
+    } else {
+      els.statWrite24Val.textContent = "—";
+      els.statWrite24Unit.textContent = "";
+      els.statWriteRateHint.textContent = "等待 /proc";
+      els.statWriteSpark.innerHTML = "";
+      els.statDwpdVal.textContent = "—";
+      els.statDwpdVal.className = "stat-big unknown";
+      els.statIopsHint.textContent = "—";
+      els.statDwpdSub.textContent = "等待 /proc/diskstats";
+    }
+  }
+
+  // ---------- Row 2: 多系列面积折线图 + Grafana 风格 Last/Mean/Max 统计表 ----------
+
+  function getActiveDiskGroup() {
+    const list = state.diskIO || [];
+    if (!list.length) return null;
+    const groups = [];
+    let cur = null;
+    list.forEach((d) => {
+      if (d.kind === "disk") {
+        cur = { disk: d, parts: [] };
+        groups.push(cur);
+      } else if (cur) {
+        cur.parts.push(d);
+      }
+    });
+    if (!groups.length) return null;
+    return groups.find((g) => g.disk.device === state.currentDevice) || groups[0];
+  }
+
+  function niceMax(val) {
+    if (!val || val <= 0) return 10;
+    const exp = Math.pow(10, Math.floor(Math.log10(val)));
+    const f = val / exp;
+    let nice = 10;
+    if (f <= 1.2) nice = 1.2;
+    else if (f <= 1.5) nice = 1.5;
+    else if (f <= 2) nice = 2;
+    else if (f <= 2.5) nice = 2.5;
+    else if (f <= 3) nice = 3;
+    else if (f <= 4) nice = 4;
+    else if (f <= 5) nice = 5;
+    else if (f <= 6) nice = 6;
+    else if (f <= 8) nice = 8;
+    return nice * exp;
+  }
+
+  function fmtAxisTick(v, unitType) {
+    if (unitType === "tier") return String(Math.round(v));
+    if (unitType === "pct") return Math.round(v) + "%";
+    if (unitType === "iops") {
+      return v >= 100 ? v.toFixed(0) : v.toFixed(1) + " io/s";
+    }
+    if (v === 0) return "0 B/s";
+    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1).replace(/\.0$/, "") + " MB/s";
+    if (v >= 1024) return (v / 1024).toFixed(1).replace(/\.0$/, "") + " KB/s";
+    return Math.round(v) + " B/s";
+  }
+
+  function fmtSeriesVal(v, unitType) {
+    if (v == null || Number.isNaN(v)) return "—";
+    if (unitType === "tier") return "第 " + v + " 档";
+    if (unitType === "pct") return v.toFixed(1) + "%";
+    if (unitType === "iops") return v.toFixed(1) + " io/s";
+    return fmtBytesPerSec(v);
+  }
+
+  function renderTimeSeriesCard(opts) {
+    const { key, chartHost, legendHost, tableWrap, series, unitType, windowBadge, badgeText, thresholds, yFixedMax, ariaLabel } = opts;
+    if (!chartHost) return;
+
+    const validSeries = (series || []).filter((s) => s.points && s.points.length >= 2);
+    if (!validSeries.length) {
+      chartHost.innerHTML = '<div class="empty-inline">等待更多采样点生成趋势曲线…</div>';
+      if (legendHost) legendHost.innerHTML = "";
+      if (tableWrap) tableWrap.innerHTML = "";
+      if (windowBadge) windowBadge.textContent = "等待数据";
+      return;
+    }
+
+    const isolatedName = state.isolatedSeries[key];
+    const visibleSeries = isolatedName
+      ? validSeries.filter((s) => s.name === isolatedName)
+      : validSeries;
+    const drawSeries = visibleSeries.length ? visibleSeries : validSeries;
+
+    const basePts = drawSeries[0].points;
+    const n = basePts.length;
+    if (windowBadge && badgeText) {
+      windowBadge.textContent = badgeText;
+    } else if (windowBadge && n >= 2) {
+      const spanSec = Math.max(0, Math.round((new Date(basePts[n - 1].t) - new Date(basePts[0].t)) / 1000));
+      windowBadge.textContent = spanSec >= 60 ? "近 " + Math.round(spanSec / 60) + " 分钟" : "近 " + spanSec + " 秒";
+    }
+
+    const isCompact = Boolean(opts.compact);
+    const W = isCompact ? 460 : 640;
+    const H = isCompact ? 188 : 206;
+    const padL = unitType === "tier" ? 36 : unitType === "pct" ? 44 : (isCompact ? 58 : 64);
+    const padR = 14;
+    const padT = 14;
+    const padB = 24;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    let rawMax = 0;
+    drawSeries.forEach((s) => s.points.forEach((p) => { if (p.val > rawMax) rawMax = p.val; }));
+    const yMax = yFixedMax != null ? yFixedMax : niceMax(rawMax);
+    const ySteps = unitType === "tier" ? [0, 3, 6, 9, 12] : [0, 0.25, 0.5, 0.75, 1].map((r) => yMax * r);
+
+    let gridSvg = "";
+    ySteps.forEach((val, idx) => {
+      const ratio = val / (yMax || 1);
+      const y = padT + plotH * (1 - ratio);
+      gridSvg += '<line class="' + (idx === 0 ? "chart-axis-line" : "chart-gridline") + '" x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '"/>';
+      gridSvg += '<text class="chart-tick" x="' + (padL - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + escapeHtml(fmtAxisTick(val, unitType)) + "</text>";
+    });
+
+    // 垂直时间网格线
+    const xTickCount = Math.min(isCompact ? 4 : 6, n);
+    for (let i = 0; i < xTickCount; i++) {
+      const idx = Math.round((i / Math.max(1, xTickCount - 1)) * (n - 1));
+      const x = padL + (idx / Math.max(1, n - 1)) * plotW;
+      gridSvg += '<line class="chart-gridline" x1="' + x.toFixed(1) + '" y1="' + padT + '" x2="' + x.toFixed(1) + '" y2="' + (padT + plotH) + '"/>';
+      const lbl = unitType === "tier" ? fmtShortDate(basePts[idx].t) : fmtClock(basePts[idx].t).slice(0, 5);
+      const anchor = i === 0 ? "start" : i === xTickCount - 1 ? "end" : "middle";
+      gridSvg += '<text class="chart-tick" x="' + x.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="' + anchor + '">' + escapeHtml(lbl) + "</text>";
+    }
+
+    if (thresholds && thresholds.length) {
+      thresholds.forEach((th) => {
+        const y = padT + plotH * (1 - th.val / yMax);
+        gridSvg += '<line class="chart-ref-line" x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="' + th.color + '"/>';
+        gridSvg += '<text class="chart-ref-label" x="' + (W - padR - 4) + '" y="' + (y - 4).toFixed(1) + '" text-anchor="end" fill="' + th.color + '">' + escapeHtml(th.label) + "</text>";
+      });
+    }
+
+    let pathsSvg = "";
+    drawSeries.forEach((s) => {
+      const len = s.points.length;
+      const coords = s.points.map((p, i) => {
+        const x = padL + (i / Math.max(1, len - 1)) * plotW;
+        const y = padT + plotH * (1 - Math.min(1, Math.max(0, p.val / yMax)));
+        return [x, y];
+      });
+      const dLine = coords.map((c, i) => (i === 0 ? "M" : "L") + c[0].toFixed(1) + " " + c[1].toFixed(1)).join(" ");
+      const dArea = dLine + " L " + (padL + plotW).toFixed(1) + " " + (padT + plotH).toFixed(1) + " L " + padL + " " + (padT + plotH).toFixed(1) + " Z";
+      pathsSvg += '<path d="' + dArea + '" fill="' + s.color + '" opacity="' + (s.isPrimary ? "0.14" : "0.09") + '"></path>';
+      pathsSvg += '<path d="' + dLine + '" fill="none" stroke="' + s.color + '" stroke-width="' + (s.isPrimary ? "2" : "1.5") + '" stroke-linecap="round" stroke-linejoin="round"></path>';
+    });
+
+    const svgId = "ts-svg-" + key;
+    chartHost.innerHTML =
+      '<div class="svg-chart-wrap">' +
+        '<svg class="svg-chart" id="' + svgId + '" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + escapeHtml(ariaLabel) + '" tabindex="0">' +
+          gridSvg +
+          pathsSvg +
+          '<line class="crosshair-line" data-role="crosshair" x1="0" y1="' + padT + '" x2="0" y2="' + (padT + plotH) + '" visibility="hidden"></line>' +
+          '<g data-role="focus-dots"></g>' +
+          '<rect class="chart-hit-rect" data-role="hit" x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '"></rect>' +
+        "</svg>" +
+      "</div>";
+
+    // Grafana 风格 Legend Table：Name | Last | Mean | Max
+    if (legendHost) {
+      const rowsHtml = validSeries.map((s) => {
+        const vals = s.points.map((p) => p.val);
+        const last = vals[vals.length - 1];
+        const sum = vals.reduce((a, b) => a + b, 0);
+        const mean = sum / vals.length;
+        const max = Math.max(...vals);
+        const dimmed = isolatedName && isolatedName !== s.name ? " is-dimmed" : "";
+        return (
+          '<tr class="legend-row' + dimmed + '" data-series-name="' + escapeHtml(s.name) + '" title="点击单独高亮或恢复全部曲线">' +
+            '<td><span class="legend-name-cell"><span class="legend-stroke" style="background:' + s.color + '"></span>' + escapeHtml(s.name) + "</span></td>" +
+            "<td>" + escapeHtml(fmtSeriesVal(last, unitType)) + "</td>" +
+            (unitType === "tier" ? "" : '<td class="col-mean">' + escapeHtml(fmtSeriesVal(mean, unitType)) + "</td>") +
+            "<td>" + escapeHtml(fmtSeriesVal(max, unitType)) + "</td>" +
+          "</tr>"
+        );
+      }).join("");
+
+      legendHost.innerHTML =
+        '<table class="legend-table"><thead><tr><th>Name</th><th>Last</th>' +
+        (unitType === "tier" ? "" : '<th class="col-mean">Mean</th>') +
+        "<th>Max</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>";
+
+      legendHost.querySelectorAll("[data-series-name]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          const name = tr.getAttribute("data-series-name");
+          state.isolatedSeries[key] = state.isolatedSeries[key] === name ? null : name;
+          renderTimeSeriesCard(opts);
+        });
+      });
+    }
+
+    if (tableWrap) {
+      tableWrap.innerHTML =
+        '<table class="data-table"><thead><tr><th>序列</th><th>最新</th><th>均值</th><th>峰值</th></tr></thead><tbody>' +
+        validSeries.map((s) => {
+          const vals = s.points.map((p) => p.val);
+          const last = vals[vals.length - 1];
+          const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+          const max = Math.max(...vals);
+          const meanStr = unitType === "tier" ? mean.toFixed(1) + " 档" : fmtSeriesVal(mean, unitType);
+          return "<tr><td>" + escapeHtml(s.name) + "</td><td>" + escapeHtml(fmtSeriesVal(last, unitType)) + "</td><td>" + escapeHtml(meanStr) + "</td><td>" + escapeHtml(fmtSeriesVal(max, unitType)) + "</td></tr>";
+        }).join("") +
+        "</tbody></table>";
+    }
+
+    // 交互十字准线
+    const svgEl = document.getElementById(svgId);
+    if (!svgEl) return;
+    const hit = svgEl.querySelector('[data-role="hit"]');
+    const line = svgEl.querySelector('[data-role="crosshair"]');
+    const dots = svgEl.querySelector('[data-role="focus-dots"]');
+    if (!hit || !line || !dots) return;
+
+    let keyIdx = n - 1;
+    const renderAt = (idx, clientX, clientY) => {
+      const clamped = Math.max(0, Math.min(n - 1, idx));
+      keyIdx = clamped;
+      const x = padL + (clamped / Math.max(1, n - 1)) * plotW;
+      line.setAttribute("x1", x.toFixed(1));
+      line.setAttribute("x2", x.toFixed(1));
+      line.setAttribute("visibility", "visible");
+
+      let dotsHtml = "";
+      let ttRows = "";
+      drawSeries.forEach((s) => {
+        const pt = s.points[Math.min(clamped, s.points.length - 1)];
+        const val = pt ? pt.val : 0;
+        const y = padT + plotH * (1 - Math.min(1, Math.max(0, val / yMax)));
+        dotsHtml += '<circle class="chart-focus-ring" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.8" stroke="' + s.color + '"></circle>';
+        ttRows +=
+          '<div class="tt-row">' +
+            '<span class="tt-key"><span class="tt-swatch" style="background:' + s.color + '"></span>' + escapeHtml(s.name) + "</span>" +
+            '<span class="tt-val">' + escapeHtml(fmtSeriesVal(val, unitType)) + "</span>" +
+          "</div>";
+      });
+      dots.innerHTML = dotsHtml;
+
+      const tStr = unitType === "tier" ? fmtDateTime(basePts[clamped].t) : fmtClock(basePts[clamped].t);
+      const html = '<div class="tt-head">' + escapeHtml(tStr || "#" + (clamped + 1)) + "</div>" + ttRows;
+      if (clientX != null && clientY != null) showTooltip(clientX, clientY, html);
+      else {
+        const r = svgEl.getBoundingClientRect();
+        showTooltip(r.left + (x / W) * r.width, r.top + 30, html);
+      }
+    };
+
+    const clear = () => {
+      if (state.activeHoverChart && state.activeHoverChart.key === key) state.activeHoverChart = null;
+      line.setAttribute("visibility", "hidden");
+      dots.innerHTML = "";
+      hideTooltip();
+    };
+
+    hit.addEventListener("pointermove", (e) => {
+      const r = svgEl.getBoundingClientRect();
+      const svgX = ((e.clientX - r.left) / r.width) * W;
+      const ratio = Math.max(0, Math.min(1, (svgX - padL) / plotW));
+      const idx = Math.round(ratio * (n - 1));
+      state.activeHoverChart = { key, idx, clientX: e.clientX, clientY: e.clientY };
+      renderAt(idx, e.clientX, e.clientY);
+    });
+    hit.addEventListener("pointerleave", clear);
+    svgEl.addEventListener("focus", () => renderAt(keyIdx, null, null));
+    svgEl.addEventListener("blur", clear);
+    svgEl.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); renderAt(keyIdx - 1, null, null); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); renderAt(keyIdx + 1, null, null); }
+      else if (e.key === "Escape") clear();
+    });
+
+    if (state.activeHoverChart && state.activeHoverChart.key === key) {
+      renderAt(state.activeHoverChart.idx, state.activeHoverChart.clientX, state.activeHoverChart.clientY);
+    }
+  }
+
+  function renderDiskIOChartsAndPartitions() {
+    const group = getActiveDiskGroup();
+    if (!group) {
+      if (els.bpsChartHost) els.bpsChartHost.innerHTML = '<div class="empty-inline">暂无写入数据（需只读挂载主机 /proc）</div>';
+      if (els.iopsChartHost) els.iopsChartHost.innerHTML = '<div class="empty-inline">暂无 IOPS 数据</div>';
+      if (els.bpsLegendHost) els.bpsLegendHost.innerHTML = "";
+      if (els.iopsLegendHost) els.iopsLegendHost.innerHTML = "";
+      if (els.partTopHint) els.partTopHint.textContent = "等待挂载 /proc/diskstats";
+      if (els.partCompareHost) els.partCompareHost.innerHTML = '<div class="empty-inline">暂无分区对比数据</div>';
+      return;
+    }
+
+    const d = group.disk;
+    const allItems = [d].concat(group.parts);
+
+    const bpsSeries = allItems.map((item, idx) => ({
+      name: item.label || item.device,
+      color: CAT_VARS[idx % CAT_VARS.length],
+      isPrimary: idx === 0,
+      points: (item.series || []).map((p) => ({ t: p.t, val: Number(p.bps) || 0 })),
+    }));
+
+    const iopsSeries = allItems.map((item, idx) => ({
+      name: item.label || item.device,
+      color: CAT_VARS[idx % CAT_VARS.length],
+      isPrimary: idx === 0,
+      points: (item.series || []).map((p) => ({ t: p.t, val: Number(p.iops) || 0 })),
+    }));
+
+    renderTimeSeriesCard({
+      key: "bps",
+      compact: true,
+      chartHost: els.bpsChartHost,
+      legendHost: els.bpsLegendHost,
+      tableWrap: els.bpsTableWrap,
+      series: bpsSeries,
+      unitType: "bps",
+      windowBadge: els.bpsWindowBadge,
+      ariaLabel: d.device + " 写入速率多系列曲线",
+    });
+
+    renderTimeSeriesCard({
+      key: "iops",
+      compact: true,
+      chartHost: els.iopsChartHost,
+      legendHost: els.iopsLegendHost,
+      tableWrap: els.iopsTableWrap,
+      series: iopsSeries,
+      unitType: "iops",
+      windowBadge: els.iopsWindowBadge,
+      ariaLabel: d.device + " 写入 IOPS 多系列曲线",
+    });
+
+    // 分区横向对比条（24h 写入量 或 当前速率）
+    if (els.partCompareHost) {
+      const parts = group.parts;
+      if (!parts.length) {
+        if (els.partTopHint) els.partTopHint.textContent = "未识别到独立分区写入记录";
+        els.partCompareHost.innerHTML = '<div class="empty-inline">该设备未发现独立分区记录</div>';
+      } else {
+        const is24h = state.partCompareMode === "24h";
+        const vals = parts.map((p) => (is24h ? Number(p.write_mib_24h) || 0 : Number(p.write_bytes_per_sec) || 0));
+        const total = vals.reduce((a, b) => a + b, 0);
+        const maxVal = Math.max(0.0001, ...vals);
+        const topIdx = vals.indexOf(Math.max(...vals));
+        const topPart = parts[topIdx];
+        const topShare = total > 0 ? Math.round((vals[topIdx] / total) * 100) : 0;
+
+        if (els.partTopHint) {
+          els.partTopHint.innerHTML = topPart && total > 0
+            ? "热点分区 <strong>" + escapeHtml(topPart.device) + "</strong> 占比 <strong>" + topShare + "%</strong> · 若长期偏高建议排查 Docker 日志或数据库"
+            : "各分区当前暂无明显持续写入";
+        }
+
+        els.partCompareHost.innerHTML = parts.map((p, idx) => {
+          const val = vals[idx];
+          const pct = val > 0 ? Math.max(2, (val / maxVal) * 100) : 0;
+          const labelStr = is24h ? fmtMiB(val) : fmtBytesPerSec(val);
+          const share = total > 0 ? Math.round((val / total) * 100) : 0;
+          const cls = share >= 60 && val > 0 ? "warn" : "";
+          return (
+            '<div class="part-bar-row">' +
+              '<span class="part-bar-name" title="' + escapeHtml(p.device) + '">' + escapeHtml(p.device) + "</span>" +
+              '<span class="part-bar-track"><span class="part-bar-fill ' + cls + '" style="width:' + pct.toFixed(1) + '%"></span></span>' +
+              '<span class="part-bar-val ' + (val <= 0 ? "zero" : cls) + '">' + escapeHtml(labelStr) + "</span>" +
+            "</div>"
+          );
+        }).join("");
+      }
+    }
+  }
+
+  // ---------- Row 3 Left: JEDEC Type A / B 磨损趋势线（/api/history） ----------
+
+  function renderWearHistoryChart(samples) {
+    const devName = state.currentDevice || "";
+    if (!samples || samples.length < 2) {
+      if (els.wearChartHost) els.wearChartHost.innerHTML = '<div class="empty-inline">历史样本不足 2 条，持续运行后将自动绘制 Type A / B 磨损曲线</div>';
+      if (els.wearLegendHost) els.wearLegendHost.innerHTML = "";
+      if (els.wearTableWrap) els.wearTableWrap.innerHTML = "";
+      if (els.wearWindowBadge) els.wearWindowBadge.textContent = "等待数据";
+      return;
+    }
+
+    const series = [
+      {
+        name: "Type A (" + devName + ")",
+        color: "var(--cat-3)",
+        isPrimary: true,
+        points: samples.map((s) => ({ t: s.time, val: Math.max(0, Number(s.life_time_typ_a) || 0) })),
+      },
+      {
+        name: "Type B (" + devName + ")",
+        color: "var(--cat-4)",
+        isPrimary: false,
+        points: samples.map((s) => ({ t: s.time, val: Math.max(0, Number(s.life_time_typ_b) || 0) })),
+      },
+    ];
+
+    renderTimeSeriesCard({
+      key: "wear",
+      compact: false,
+      chartHost: els.wearChartHost,
+      legendHost: els.wearLegendHost,
+      tableWrap: els.wearTableWrap,
+      series,
+      unitType: "tier",
+      windowBadge: els.wearWindowBadge,
+      badgeText: "近 " + state.wearDays + " 天",
+      yFixedMax: 12,
+      thresholds: [
+        { val: 9, color: "var(--warn)", label: "9 档 (80% 预警)" },
+        { val: 11, color: "var(--crit)", label: "11 档 (超上限)" },
+      ],
+      ariaLabel: devName + " JEDEC Type A 与 Type B 磨损档位趋势图",
+    });
+  }
+
+  // ---------- Row 4: 诊断细节、系统负载曲线 & 磁盘 SMART ----------
+
+  function renderDiagCard() {
+    const dev = getActiveDevice();
+    if (!els.diagBody || !els.diagBadge) return;
+    if (!dev) {
+      els.diagBadge.className = "status-badge unknown";
+      els.diagBadge.textContent = "无设备";
+      els.diagBody.innerHTML = '<div class="empty-inline">没有检测到 eMMC 设备，请检查 /sys 挂载。</div>';
+      return;
+    }
+
+    const lvl = safeLevel(dev.health && dev.health.level);
+    els.diagBadge.className = "status-badge " + lvl;
+    els.diagBadge.innerHTML = levelIconSvg(lvl) + escapeHtml(dev.health.level_label || LEVEL_LABEL[lvl]);
+
+    const sizeGB = dev.size_bytes ? (dev.size_bytes / 1e9).toFixed(0) + " GB" : "—";
+    const rawLife = dev.raw_life_time || "—";
+    const rawPre = dev.raw_pre_eol_info || "—";
+    const preLabel = dev.pre_eol_info >= 0 ? (PRE_EOL_LABEL[dev.pre_eol_info] || ("值 " + rawPre)) : "不支持";
+    const copyPayload =
+      "设备=" + dev.name + (dev.model ? " 型号=" + dev.model : "") +
+      " life_time=" + rawLife + " (A=" + dev.life_time_typ_a + ", B=" + dev.life_time_typ_b + ")" +
+      " pre_eol_info=" + rawPre + " 结论=" + (dev.health.level_label || lvl);
+
+    els.diagBody.innerHTML =
+      '<div class="diag-meta-grid">' +
+        '<div class="diag-meta-item"><span>型号</span><b>' + escapeHtml(dev.model || dev.name) + "</b></div>" +
+        '<div class="diag-meta-item"><span>容量</span><b>' + escapeHtml(sizeGB) + "</b></div>" +
+        '<div class="diag-meta-item"><span>厂商</span><b>' + escapeHtml(dev.manufacturer_name || dev.manufacturer_id || "未知") + "</b></div>" +
+        '<div class="diag-meta-item"><span>出厂日期</span><b>' + escapeHtml(dev.manufacture_date || "—") + "</b></div>" +
+        (dev.serial ? '<div class="diag-meta-item"><span>序列号</span><b>' + escapeHtml(dev.serial) + "</b></div>" : "") +
+        '<div class="diag-meta-item"><span>pre_eol_info</span><b>' + escapeHtml(preLabel) + "</b></div>" +
+      "</div>" +
+      '<div class="dev-bars">' +
+        '<div class="bar-row"><span class="lab">区域 A (SLC)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_a) + '" style="width:' + typWidth(dev.life_time_typ_a).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_a)) + "</span></div>" +
+        '<div class="bar-row"><span class="lab">区域 B (主存)</span><span class="bar-track"><span class="bar-fill ' + typLevel(dev.life_time_typ_b) + '" style="width:' + typWidth(dev.life_time_typ_b).toFixed(1) + '%"></span></span><span class="val">' + escapeHtml(typShort(dev.life_time_typ_b)) + "</span></div>" +
+      "</div>" +
+      '<div class="dev-registers">' +
+        '<div class="dev-reg-list"><span>life_time <code>' + escapeHtml(rawLife) + "</code></span><span>pre_eol <code>" + escapeHtml(rawPre) + "</code></span></div>" +
+        '<button class="copy-btn" type="button" id="copyDiagRegBtn">复制寄存器</button>' +
+      "</div>" +
+      '<div class="diag-conclusion ' + lvl + '">' +
+        "<strong>" + escapeHtml(dev.health.headline) + "</strong>" +
+        (dev.health.advice ? "<span>" + escapeHtml(dev.health.advice) + "</span>" : "") +
+      "</div>" +
+      (dev.warnings && dev.warnings.length ? '<div class="dev-warn">' + dev.warnings.map((w) => "⚠ " + escapeHtml(w)).join("<br>") + "</div>" : "");
+
+    const copyBtn = document.getElementById("copyDiagRegBtn");
+    if (copyBtn) copyBtn.addEventListener("click", () => copyText(copyPayload, copyBtn));
+  }
+
+  function fmtUptime(sec) {
+    if (!sec || sec <= 0) return "—";
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (d > 0) return d + " 天 " + h + " 小时";
+    if (h > 0) return h + " 小时 " + m + " 分";
+    return m + " 分钟";
+  }
+
+  function renderSystemLoadSection(sys) {
+    if (!sys) return;
+
+    const cpu = sys.cpu || {};
+    const mem = sys.memory || {};
+    const net = sys.network || {};
+    const th = sys.thermal || {};
+    const cores = cpu.cores || 0;
+
+    if (els.sysUptimePill) {
+      els.sysUptimePill.textContent = "已运行 " + fmtUptime(sys.uptime_seconds) + (cores ? " · " + cores + " 核" : "");
+    }
+    if (els.sysLoadAvgPill) {
+      els.sysLoadAvgPill.textContent = cpu.available
+        ? "Load " + (cpu.load_1 || 0).toFixed(2) + " / " + (cpu.load_5 || 0).toFixed(2) + " / " + (cpu.load_15 || 0).toFixed(2)
+        : "Load —";
+    }
+
+    if (els.sysCpuVal) {
+      if (cpu.available) {
+        const pct = Number(cpu.usage_percent) || 0;
+        const cLvl = pct >= 90 ? "crit" : pct >= 70 ? "warn" : "ok";
+        els.sysCpuVal.textContent = pct.toFixed(1) + "%";
+        els.sysCpuVal.className = "stat-big " + cLvl;
+        if (els.sysCpuCoresHint) els.sysCpuCoresHint.textContent = cores ? cores + " 核" : "在线";
+        if (els.sysCpuBreakSub) {
+          els.sysCpuBreakSub.textContent =
+            "User " + (cpu.user_percent || 0).toFixed(1) + "% · Sys " + (cpu.system_percent || 0).toFixed(1) + "% · IOWait " + (cpu.iowait_percent || 0).toFixed(1) + "%";
+        }
+      } else {
+        els.sysCpuVal.textContent = "--";
+        els.sysCpuVal.className = "stat-big unknown";
+        if (els.sysCpuCoresHint) els.sysCpuCoresHint.textContent = "未读取";
+        if (els.sysCpuBreakSub) els.sysCpuBreakSub.textContent = cpu.note || "需要只读挂载 /proc";
+      }
+    }
+
+    if (els.sysMemVal) {
+      if (mem.available) {
+        const mpct = Number(mem.usage_percent) || 0;
+        const mLvl = mpct >= 90 ? "crit" : mpct >= 78 ? "warn" : "ok";
+        els.sysMemVal.textContent = mpct.toFixed(1) + "%";
+        els.sysMemVal.className = "stat-big " + mLvl;
+        if (els.sysMemTotalHint) els.sysMemTotalHint.textContent = mem.used_mb + " / " + mem.total_mb + " MB";
+        if (els.sysMemDetailSub) {
+          const cacheStr = mem.cached_mb != null ? "缓存 " + mem.cached_mb + " MB" : "可用 " + (mem.available_mb || 0) + " MB";
+          const swapStr = mem.swap_total_mb > 0 ? " · Swap " + (mem.swap_used_mb || 0) + "/" + mem.swap_total_mb + " MB" : "";
+          els.sysMemDetailSub.textContent = cacheStr + swapStr;
+        }
+      } else {
+        els.sysMemVal.textContent = "--";
+        els.sysMemVal.className = "stat-big unknown";
+        if (els.sysMemTotalHint) els.sysMemTotalHint.textContent = "未读取";
+        if (els.sysMemDetailSub) els.sysMemDetailSub.textContent = mem.note || "需要只读挂载 /proc";
+      }
+    }
+
+    if (els.sysLoadVal) {
+      if (cpu.available) {
+        const l1 = Number(cpu.load_1) || 0;
+        const cap = Math.max(1, cores || 4);
+        const lLvl = l1 >= cap * 1.5 ? "crit" : l1 >= cap * 0.85 ? "warn" : "ok";
+        els.sysLoadVal.textContent = l1.toFixed(2);
+        els.sysLoadVal.className = "stat-big " + lLvl;
+        if (els.sysProcsHint) els.sysProcsHint.textContent = cpu.total_procs ? "活跃 " + (cpu.running_procs || 0) + "/" + cpu.total_procs : "Loadavg";
+        if (els.sysLoadSub) els.sysLoadSub.textContent = "5m " + (cpu.load_5 || 0).toFixed(2) + " · 15m " + (cpu.load_15 || 0).toFixed(2);
+      } else {
+        els.sysLoadVal.textContent = "--";
+        els.sysLoadVal.className = "stat-big unknown";
+        if (els.sysProcsHint) els.sysProcsHint.textContent = "—";
+        if (els.sysLoadSub) els.sysLoadSub.textContent = "等待 /proc/loadavg";
+      }
+    }
+
+    if (els.sysNetRxVal && els.sysNetTxVal) {
+      if (net.available) {
+        els.sysNetRxVal.textContent = fmtBytesPerSec(net.rx_bytes_per_sec);
+        els.sysNetTxVal.textContent = fmtBytesPerSec(net.tx_bytes_per_sec);
+        if (els.sysNicHint) {
+          const names = (net.interfaces || []).map((i) => i.name).join(", ");
+          els.sysNicHint.textContent = names || "物理网卡";
+        }
+      } else {
+        els.sysNetRxVal.textContent = "—";
+        els.sysNetTxVal.textContent = "—";
+        if (els.sysNicHint) els.sysNicHint.textContent = "未读取";
+      }
+    }
+
+    const zones = th.zones || [];
+    const fans = th.fans || [];
+    if (els.sysTempSummarySub) {
+      if (zones.length) {
+        const maxT = Math.max(...zones.map((z) => Number(z.temp_c) || 0));
+        els.sysTempSummarySub.textContent = "最高温度 " + maxT.toFixed(1) + " °C" + (fans.length ? " · 风扇 " + fans[0].rpm + " RPM" : "");
+      } else {
+        els.sysTempSummarySub.textContent = (th && th.note) || "未读到温感";
+      }
+    }
+
+    // 多系列实时负载与网络曲线
+    const pts = sys.series || [];
+    if (els.sysLoadChartHost) {
+      const loadSeries = [
+        { name: "CPU 总负载", color: "var(--cat-1)", isPrimary: true, points: pts.map((p) => ({ t: p.t, val: Number(p.cpu_pct) || 0 })) },
+        { name: "用户态 User", color: "var(--cat-3)", isPrimary: false, points: pts.map((p) => ({ t: p.t, val: Number(p.user_pct) || 0 })) },
+        { name: "I/O 等待 IOWait", color: "var(--cat-2)", isPrimary: false, points: pts.map((p) => ({ t: p.t, val: Number(p.iowait_pct) || 0 })) },
+        { name: "内存占用率", color: "var(--cat-6)", isPrimary: false, points: pts.map((p) => ({ t: p.t, val: Number(p.mem_pct) || 0 })) },
+      ];
+      renderTimeSeriesCard({
+        key: "sysload",
+        compact: false,
+        chartHost: els.sysLoadChartHost,
+        legendHost: els.sysLoadLegendHost,
+        tableWrap: els.sysLoadTableWrap,
+        series: loadSeries,
+        unitType: "pct",
+        yFixedMax: 100,
+        thresholds: [{ val: 80, color: "var(--warn)", label: "80% 高负载线" }],
+        windowBadge: els.sysLoadWindowBadge,
+        ariaLabel: "主机 CPU 与内存利用率实时多系列曲线",
+      });
+    }
+
+    if (els.sysNetChartHost) {
+      const netSeries = [
+        { name: "下行接收 (RX)", color: "var(--cat-3)", isPrimary: true, points: pts.map((p) => ({ t: p.t, val: Number(p.rx_bps) || 0 })) },
+        { name: "上行发送 (TX)", color: "var(--cat-1)", isPrimary: false, points: pts.map((p) => ({ t: p.t, val: Number(p.tx_bps) || 0 })) },
+      ];
+      renderTimeSeriesCard({
+        key: "sysnet",
+        compact: false,
+        chartHost: els.sysNetChartHost,
+        legendHost: els.sysNetLegendHost,
+        tableWrap: els.sysNetTableWrap,
+        series: netSeries,
+        unitType: "bps",
+        windowBadge: els.sysNetWindowBadge,
+        ariaLabel: "主机网络接口实时吞吐速率曲线",
+      });
+    }
+
+    if (els.sysTempBadge) {
+      if (zones.length) {
+        const maxT = Math.max(...zones.map((z) => Number(z.temp_c) || 0));
+        els.sysTempBadge.textContent = zones.length + " 个温区 · 峰值 " + maxT.toFixed(1) + " °C";
+      } else {
+        els.sysTempBadge.textContent = "未读取";
+      }
+    }
+
+    if (els.sysSensorsBody) {
+      if (!zones.length && !fans.length) {
+        els.sysSensorsBody.innerHTML = '<div class="sys-unavailable">' + escapeHtml((th && th.note) || "未发现可读取的温度或风扇传感器") + "</div>";
+      } else {
+        let html = "";
+        zones.forEach((z) => {
+          const temp = Number(z.temp_c) || 0;
+          const lvl = temp >= 80 ? "crit" : temp >= 65 ? "warn" : "ok";
+          html +=
+            '<div class="sensor-chip">' +
+              '<div class="sensor-chip-top">' +
+                '<span class="sensor-chip-name" title="' + escapeHtml(z.name) + '">' + escapeHtml(z.name) + "</span>" +
+                '<span class="sensor-chip-val ' + lvl + '">' + temp.toFixed(1) + " °C</span>" +
+              "</div>" +
+              '<span class="bar-track"><span class="bar-fill ' + lvl + '" style="width:' + Math.min(100, Math.max(4, temp)).toFixed(1) + '%"></span></span>' +
+            "</div>";
+        });
+        fans.forEach((f) => {
+          html +=
+            '<div class="sensor-chip">' +
+              '<div class="sensor-chip-top">' +
+                '<span class="sensor-chip-name" title="' + escapeHtml(f.name) + '">' + escapeHtml(f.name) + "</span>" +
+                '<span class="sensor-chip-val">' + escapeHtml(String(f.rpm)) + " RPM</span>" +
+              "</div>" +
+              '<span class="bar-track"><span class="bar-fill ok" style="width:' + Math.min(100, Math.max(10, (f.rpm / 3500) * 100)).toFixed(1) + '%"></span></span>' +
+            "</div>";
+        });
+        els.sysSensorsBody.innerHTML = html;
+      }
+    }
+  }
+
+  function renderDisksHealthSection(sys) {
+    const grid = els.disksHealthGrid;
+    const summaryEl = els.diskSummaryPills;
+    if (!grid) return;
+
+    const allDisks = (sys && sys.disks) || [];
+    const okCnt = allDisks.filter((d) => safeLevel(d.health_level) === "ok").length;
+    const warnCnt = allDisks.filter((d) => safeLevel(d.health_level) === "warn").length;
+    const critCnt = allDisks.filter((d) => safeLevel(d.health_level) === "crit").length;
+    const unauthCnt = allDisks.filter((d) => !d.available).length;
+    const temps = allDisks.filter((d) => d.available && d.temp_c > 0).map((d) => d.temp_c);
+
+    if (summaryEl) {
+      summaryEl.innerHTML =
+        '<span class="mini-pill">共 ' + allDisks.length + " 块物理盘</span>" +
+        (okCnt > 0 ? '<span class="status-badge ok">' + levelIconSvg("ok") + "良好 " + okCnt + "</span>" : "") +
+        (warnCnt > 0 ? '<span class="status-badge warn">' + levelIconSvg("warn") + "预警 " + warnCnt + "</span>" : "") +
+        (critCnt > 0 ? '<span class="status-badge crit">' + levelIconSvg("crit") + "高危 " + critCnt + "</span>" : "") +
+        (temps.length ? '<span class="mini-pill">最高盘温 ' + Math.max(...temps).toFixed(0) + " °C</span>" : "") +
+        (unauthCnt > 0 ? '<span class="mini-pill">未授权/休眠 ' + unauthCnt + "</span>" : "");
+    }
+
+    if (!allDisks.length) {
+      grid.innerHTML = '<article class="gpanel"><div class="empty-inline">未检测到独立物理磁盘（HDD / SATA SSD / NVMe）</div></article>';
+      return;
+    }
+
+    const filtered = allDisks.filter((d) => {
+      const k = (d.kind || "").toLowerCase();
+      if (state.diskFilter === "ssd") return k.includes("nvme") || k.includes("ssd");
+      if (state.diskFilter === "hdd") return k.includes("hdd");
+      if (state.diskFilter === "issue") return safeLevel(d.health_level) !== "ok";
+      return true;
+    }).slice().sort((a, b) => levelRank(b.health_level) - levelRank(a.health_level));
+
+    if (!filtered.length) {
+      grid.innerHTML = '<article class="gpanel"><div class="empty-inline">当前筛选条件下无匹配硬盘</div></article>';
+      return;
+    }
+
+    grid.innerHTML = filtered.map((d) => {
+      const lvl = d.available ? safeLevel(d.health_level || ((d.reallocated_sector_ct || d.pending_sector_ct) ? "warn" : "ok")) : "unknown";
+      const badgeText = d.available
+        ? (d.smart_passed === false ? "SMART 失败" : (LEVEL_LABEL[lvl] || "正常"))
+        : (d.health_headline && d.health_headline.includes("休眠") ? "休眠跳过" : "基础读取");
+      const kindLabel = (d.kind || "Disk") + (d.rpm ? " · " + d.rpm + " RPM" : "");
+      const capStr = d.capacity_bytes > 0 ? fmtBytesTotal(d.capacity_bytes) : "—";
+      const headline = d.health_headline || (d.available ? "SMART 健康状态良好" : "未授权读取 SMART 详情");
+
+      let wearBlock = "";
+      if (d.available && d.used_percent != null) {
+        const rem = Math.max(0, 100 - d.used_percent);
+        const wLvl = d.used_percent >= 95 ? "crit" : d.used_percent >= 80 ? "warn" : "ok";
+        wearBlock =
+          '<div class="disk-wear-block">' +
+            '<div class="disk-wear-head"><span>SSD 预估剩余寿命' + (d.available_spare != null ? "（备用块 " + d.available_spare + "%）" : "") + "</span><b>" + rem + "% · 已耗 " + d.used_percent + "%</b></div>" +
+            '<span class="bar-track"><span class="bar-fill ' + wLvl + '" style="width:' + rem + '%"></span></span>' +
+          "</div>";
+      }
+
+      const tempLvl = !d.temp_c ? "" : d.temp_c >= (d.kind === "NVMe SSD" ? 75 : 62) ? "crit" : d.temp_c >= (d.kind === "NVMe SSD" ? 65 : 52) ? "warn" : "ok";
+      const daysOn = d.power_on_hours > 0 ? Math.round(d.power_on_hours / 24) + " 天" : "";
+      const badRealloc = d.reallocated_sector_ct || 0;
+      const badPend = d.pending_sector_ct || 0;
+      const badUnc = d.uncorrectable_sector_ct || 0;
+
+      let thirdCellLabel = "写入总量";
+      let thirdCellVal = d.total_written_bytes > 0 ? fmtBytesTotal(d.total_written_bytes) : "—";
+      let thirdCellCls = "";
+      if (d.kind === "NVMe SSD") {
+        thirdCellLabel = "媒体错误 / 写入";
+        thirdCellVal = d.media_errors > 0 ? d.media_errors + " 错误" : (d.total_written_bytes > 0 ? fmtBytesTotal(d.total_written_bytes) : "0 错误");
+        thirdCellCls = d.media_errors > 0 ? "crit" : "ok";
+      } else if (d.available) {
+        thirdCellLabel = "坏道 (05/C5/C6)";
+        thirdCellVal = badRealloc + " / " + badPend + " / " + badUnc;
+        thirdCellCls = badUnc > 0 ? "crit" : (badRealloc + badPend > 0 ? "warn" : "ok");
+      }
+
+      return (
+        '<article class="gpanel disk-health-card">' +
+          '<div class="disk-card-top">' +
+            '<div class="disk-id-wrap">' +
+              '<div class="disk-name-line">' +
+                '<span class="disk-dev-name">' + escapeHtml(d.device) + "</span>" +
+                '<span class="disk-kind-tag">' + escapeHtml(kindLabel) + "</span>" +
+                '<span class="mini-pill">' + escapeHtml(capStr) + "</span>" +
+              "</div>" +
+              '<span class="disk-model-sub" title="' + escapeHtml(d.model || d.device) + '">' + escapeHtml(d.model || "未报告型号") + "</span>" +
+            "</div>" +
+            '<span class="status-badge ' + lvl + '">' + levelIconSvg(lvl) + escapeHtml(badgeText) + "</span>" +
+          "</div>" +
+          '<div class="disk-headline ' + lvl + '">' + escapeHtml(headline) + "</div>" +
+          wearBlock +
+          '<div class="disk-kv-grid">' +
+            '<div class="disk-kv-cell"><span>温度</span><b class="' + tempLvl + '">' + (d.available && d.temp_c > 0 ? d.temp_c.toFixed(0) + " °C" : "—") + "</b></div>" +
+            '<div class="disk-kv-cell"><span>通电时长</span><b>' + (d.available && d.power_on_hours > 0 ? d.power_on_hours + "h" + (daysOn ? " (" + daysOn + ")" : "") : "—") + "</b></div>" +
+            '<div class="disk-kv-cell"><span>' + escapeHtml(thirdCellLabel) + '</span><b class="' + thirdCellCls + '">' + escapeHtml(thirdCellVal) + "</b></div>" +
+          "</div>" +
+          (!d.available && d.note ? '<div class="disk-degrade-note">' + escapeHtml(d.note) + "</div>" : "") +
+          '<div class="disk-io-footer">' +
+            "<span>实时读写 · 读 " + escapeHtml(fmtBytesPerSec(d.read_bytes_per_sec || 0)) + " · 写 " + escapeHtml(fmtBytesPerSec(d.write_bytes_per_sec || 0)) + "</span>" +
+            "<span>" + escapeHtml(fmtIops(d.iops || 0)) + "</span>" +
+          "</div>" +
+        "</article>"
+      );
+    }).join("");
+  }
+
+  function renderSystemPanels(sys) {
+    renderSystemLoadSection(sys);
+    renderDisksHealthSection(sys);
+  }
+
+  // ---------- 历史热力图、12 月柱状图与事件流 ----------
+
+  function renderTrendSummary(dailyStats, monthlyStats) {
+    if (!els.trendSummaryPills) return;
+    const sampled = (dailyStats || []).filter((s) => Boolean(s.level));
+    const critDays = sampled.filter((s) => s.level === "crit").length;
+    const warnDays = sampled.filter((s) => s.level === "warn").length;
+    let maxTier = 0;
+    (dailyStats || []).forEach((s) => { if (s.life_time_typ_a > maxTier) maxTier = s.life_time_typ_a; });
+    (monthlyStats || []).forEach((s) => { if (s.life_time_typ_a > maxTier) maxTier = s.life_time_typ_a; });
+
+    els.trendSummaryPills.innerHTML =
+      '<span class="mini-pill">设备：' + escapeHtml(state.currentDevice || "—") + "</span>" +
+      '<span class="mini-pill">近 90 天采样：' + sampled.length + " 天</span>" +
+      '<span class="mini-pill">最高档位：' + escapeHtml(maxTier > 0 ? typShort(maxTier) : "—") + "</span>" +
+      (critDays > 0 ? '<span class="status-badge crit">' + levelIconSvg("crit") + "高危 " + critDays + " 天</span>" : "") +
+      (warnDays > 0 ? '<span class="status-badge warn">' + levelIconSvg("warn") + "关注 " + warnDays + " 天</span>" : "");
+  }
+
+  function renderHeatmap(stats) {
+    const host = els.heatmapContainer;
+    if (!host) return;
+    if (!stats || !stats.length) {
+      host.innerHTML = '<div class="empty-inline">暂无历史数据，请等待下一次扫描</div>';
+      return;
+    }
+
+    const firstDate = new Date(stats[0].date + "T00:00:00");
+    const firstDow = Number.isNaN(firstDate.getTime()) ? 0 : (firstDate.getDay() + 6) % 7;
+    const slots = [];
+    for (let i = 0; i < firstDow; i++) slots.push(null);
+    stats.forEach((s) => slots.push(s));
+
+    const weeks = Math.ceil(slots.length / 7);
+    const cell = 22;
+    const gap = 4;
+    const step = cell + gap;
+    const padL = 30;
+    const padT = 18;
+    const padR = 6;
+    const padB = 4;
+    const W = padL + weeks * step + padR;
+    const H = padT + 7 * step + padB;
+
+    const weekDayLabels = [{ row: 0, text: "一" }, { row: 2, text: "三" }, { row: 4, text: "五" }, { row: 6, text: "日" }];
+    let svg = '<svg class="heatmap-svg" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="近 90 天每日健康状态热力图">';
+    weekDayLabels.forEach((d) => {
+      svg += '<text class="chart-tick" x="' + (padL - 8) + '" y="' + (padT + d.row * step + cell * 0.72) + '" text-anchor="end">' + d.text + "</text>";
+    });
+
+    let lastMonth = "";
+    for (let col = 0; col < weeks; col++) {
+      let colMonth = "";
+      for (let row = 0; row < 7; row++) {
+        const idx = col * 7 + row;
+        const item = idx < slots.length ? slots[idx] : null;
+        if (item && item.date) {
+          const ym = item.date.slice(0, 7);
+          if (ym !== lastMonth && (row === 0 || col === 0 || item.date.slice(8) === "01")) {
+            colMonth = Number(item.date.slice(5, 7)) + "月";
+            lastMonth = ym;
+          }
+          const x = padL + col * step;
+          const y = padT + row * step;
+          const lvl = item.level ? safeLevel(item.level) : "none";
+          const tip = item.level
+            ? item.date + " · " + (LEVEL_LABEL[lvl] || lvl) + (item.life_time_typ_a > 0 ? " · " + typShort(item.life_time_typ_a) : "")
+            : item.date + " · 无采样数据";
+          svg +=
+            '<rect class="heat-cell-rect" x="' + x + '" y="' + y + '" width="' + cell + '" height="' + cell + '"' +
+            ' data-level="' + lvl + '" data-idx="' + idx + '" tabindex="0" aria-label="' + escapeHtml(tip) + '"></rect>';
+        }
+      }
+      if (colMonth) {
+        svg += '<text class="chart-tick" x="' + (padL + col * step) + '" y="12">' + escapeHtml(colMonth) + "</text>";
+      }
+    }
+    svg += "</svg>";
+    host.innerHTML = svg;
+
+    host.querySelectorAll(".heat-cell-rect").forEach((rect) => {
+      const idx = Number(rect.getAttribute("data-idx"));
+      const item = slots[idx];
+      if (!item) return;
+      const lvl = item.level ? safeLevel(item.level) : "none";
+      const html =
+        '<div class="tt-head">' + escapeHtml(item.date) + "</div>" +
+        '<div class="tt-row"><span class="tt-key">状态</span><span class="tt-val">' + escapeHtml(item.level ? (LEVEL_LABEL[lvl] || lvl) : "无采样数据") + "</span></div>" +
+        (item.life_time_typ_a > 0 ? '<div class="tt-row"><span class="tt-key">最高档位</span><span class="tt-val">' + escapeHtml(typShort(item.life_time_typ_a)) + "</span></div>" : "");
+
+      rect.addEventListener("pointerenter", (e) => showTooltip(e.clientX, e.clientY, html));
+      rect.addEventListener("pointermove", (e) => showTooltip(e.clientX, e.clientY, html));
+      rect.addEventListener("pointerleave", hideTooltip);
+      rect.addEventListener("focus", () => showTooltipForEl(rect, html));
+      rect.addEventListener("blur", hideTooltip);
+    });
+  }
+
+  function renderMonthly(stats) {
+    const host = els.monthlyChart;
+    const tableWrap = els.monthlyTableWrap;
+    if (!host) return;
+    if (!stats || !stats.length) {
+      host.innerHTML = '<div class="empty-inline">暂无历史数据，请等待下一次扫描</div>';
+      if (tableWrap) tableWrap.innerHTML = "";
+      return;
+    }
+
+    const W = 680;
+    const H = 195;
+    const padL = 38;
+    const padR = 54;
+    const padT = 16;
+    const padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const maxVal = 11;
+
+    let gridSvg = "";
+    [0, 3, 6, 9, 11].forEach((tick) => {
+      const y = padT + plotH * (1 - tick / maxVal);
+      const isCrit = tick === 11;
+      const isWarn = tick === 9;
+      if (isCrit || isWarn) {
+        const col = isCrit ? "var(--crit)" : "var(--warn)";
+        gridSvg += '<line class="chart-ref-line" x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="' + col + '"/>';
+        gridSvg += '<text class="chart-ref-label" x="' + (W - padR + 6) + '" y="' + (y + 3.5).toFixed(1) + '" fill="' + col + '">' + (isCrit ? "11 超限" : "9 预警") + "</text>";
+      } else {
+        gridSvg += '<line class="' + (tick === 0 ? "chart-axis-line" : "chart-gridline") + '" x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '"/>';
+      }
+      gridSvg += '<text class="chart-tick" x="' + (padL - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + tick + (isCrit ? "+" : "") + "</text>";
+    });
+
+    const slotW = plotW / stats.length;
+    const barW = Math.min(24, Math.max(10, slotW * 0.46));
+    let barsSvg = "";
+
+    stats.forEach((s, idx) => {
+      const cx = padL + slotW * (idx + 0.5);
+      const bx = cx - barW / 2;
+      const hasData = Boolean(s.level);
+      const v = s.life_time_typ_a != null && s.life_time_typ_a >= 0 ? s.life_time_typ_a : 0;
+      const clampedV = Math.min(v, maxVal);
+      const barH = hasData ? Math.max(6, (clampedV / maxVal) * plotH) : 0;
+      const by = padT + plotH - barH;
+      const lvl = hasData ? safeLevel(s.level) : "none";
+      const fill = lvl === "crit" ? "var(--crit)" : lvl === "warn" ? "var(--warn)" : lvl === "ok" ? "var(--good)" : "var(--off)";
+
+      if (hasData) {
+        const r = Math.min(4, barW / 2, barH / 2);
+        const path =
+          "M " + bx.toFixed(1) + " " + (padT + plotH).toFixed(1) +
+          " L " + bx.toFixed(1) + " " + (by + r).toFixed(1) +
+          " Q " + bx.toFixed(1) + " " + by.toFixed(1) + " " + (bx + r).toFixed(1) + " " + by.toFixed(1) +
+          " L " + (bx + barW - r).toFixed(1) + " " + by.toFixed(1) +
+          " Q " + (bx + barW).toFixed(1) + " " + by.toFixed(1) + " " + (bx + barW).toFixed(1) + " " + (by + r).toFixed(1) +
+          " L " + (bx + barW).toFixed(1) + " " + (padT + plotH).toFixed(1) + " Z";
+        barsSvg += '<path class="month-bar-rect" d="' + path + '" fill="' + fill + '" data-m-idx="' + idx + '" tabindex="0" aria-label="' + escapeHtml(s.month + " " + typLabel(v)) + '"></path>';
+        if (v >= 9) {
+          barsSvg += '<text class="chart-tick" x="' + cx.toFixed(1) + '" y="' + (by - 4).toFixed(1) + '" text-anchor="middle">' + v + "</text>";
+        }
+      } else {
+        barsSvg += '<line x1="' + bx.toFixed(1) + '" y1="' + (padT + plotH - 1) + '" x2="' + (bx + barW).toFixed(1) + '" y2="' + (padT + plotH - 1) + '" stroke="var(--axis)" stroke-width="2" stroke-dasharray="3 2"></line>';
+        barsSvg += '<rect x="' + (cx - slotW / 2).toFixed(1) + '" y="' + padT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" data-m-idx="' + idx + '" tabindex="0" aria-label="' + escapeHtml(s.month + " 无数据") + '"></rect>';
+      }
+
+      const mm = s.month.slice(5);
+      const label = idx === 0 || mm === "01" ? s.month.slice(2).replace("-", "/") : mm + "月";
+      barsSvg += '<text class="chart-tick" x="' + cx.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + escapeHtml(label) + "</text>";
+    });
+
+    host.innerHTML = '<svg class="svg-chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="近 12 个月磨损档位统计图">' + gridSvg + barsSvg + "</svg>";
+
+    host.querySelectorAll("[data-m-idx]").forEach((el) => {
+      const idx = Number(el.getAttribute("data-m-idx"));
+      const s = stats[idx];
+      if (!s) return;
+      const lvl = s.level ? safeLevel(s.level) : "none";
+      const html =
+        '<div class="tt-head">' + escapeHtml(s.month) + "</div>" +
+        '<div class="tt-row"><span class="tt-key">状态</span><span class="tt-val">' + escapeHtml(s.level ? (LEVEL_LABEL[lvl] || lvl) : "无采样数据") + "</span></div>" +
+        '<div class="tt-row"><span class="tt-key">磨损档位</span><span class="tt-val">' + escapeHtml(s.level ? typLabel(s.life_time_typ_a) : "—") + "</span></div>";
+
+      el.addEventListener("pointerenter", (e) => showTooltip(e.clientX, e.clientY, html));
+      el.addEventListener("pointermove", (e) => showTooltip(e.clientX, e.clientY, html));
+      el.addEventListener("pointerleave", hideTooltip);
+      el.addEventListener("focus", () => showTooltipForEl(el, html));
+      el.addEventListener("blur", hideTooltip);
+    });
+
+    if (tableWrap) {
+      tableWrap.innerHTML =
+        '<table class="data-table"><thead><tr><th>月份</th><th>状态</th><th>最高磨损档位</th></tr></thead><tbody>' +
+        stats.map((s) => {
+          const lvl = s.level ? safeLevel(s.level) : "unknown";
+          return "<tr><td>" + escapeHtml(s.month) + "</td><td>" + escapeHtml(s.level ? (LEVEL_LABEL[lvl] || lvl) : "无采样") + "</td><td>" + escapeHtml(s.level ? typLabel(s.life_time_typ_a) : "—") + "</td></tr>";
+        }).join("") +
+        "</tbody></table>";
+    }
+  }
+
+  function renderEventList(events) {
+    if (!els.eventList) return;
+    if (!events || !events.length) {
+      els.eventList.innerHTML = '<div class="empty-inline">暂无历史记录</div>';
+      return;
+    }
+    els.eventList.innerHTML = events.map((ev) => {
+      const lvl = safeLevel(ev.level);
+      const worstTyp = Math.max(ev.life_time_typ_a || 0, ev.life_time_typ_b || 0);
+      const tierStr = worstTyp > 0 ? typShort(worstTyp) : "";
+      return (
+        '<div class="event-row">' +
+          '<span class="event-dot ' + lvl + '" aria-hidden="true"></span>' +
+          '<span class="event-time">' + escapeHtml(fmtDateTime(ev.time)) + "</span>" +
+          '<span class="event-dev" title="' + escapeHtml(ev.device) + '">' + escapeHtml(ev.device) + "</span>" +
+          '<span class="event-msg">' +
+            (tierStr ? '<span class="event-tier">' + escapeHtml(tierStr) + "</span>" : "") +
+            '<span class="status-badge ' + lvl + '">' + levelIconSvg(lvl) + escapeHtml(LEVEL_LABEL[lvl]) + "</span>" +
+          "</span>" +
+        "</div>"
+      );
+    }).join("");
+  }
+
+  // ---------- 视图聚合渲染与接口请求 ----------
+
+  function renderAllDeviceViews() {
+    renderDevicePills();
+    renderTopStats();
+    renderDiskIOChartsAndPartitions();
+    renderDiagCard();
+  }
+
+  function loadEvents() {
+    state.lastFetch.events = Date.now();
+    const target = state.eventScope === "current" && state.currentDevice ? state.currentDevice : "all";
+    return fetch("/api/events/recent?device=" + encodeURIComponent(target) + "&limit=20", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => renderEventList(data.events || []))
+      .catch(() => renderEventList([]));
+  }
+
+  function loadDeviceHistoryAndStats() {
+    const dev = state.currentDevice;
+    if (!dev) {
+      renderWearHistoryChart([]);
+      renderTrendSummary([], []);
+      renderHeatmap([]);
+      renderMonthly([]);
+      return Promise.resolve();
+    }
+
+    if (state.historyAbort) state.historyAbort.abort();
+    const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+    state.historyAbort = ac;
+    const signal = ac ? ac.signal : undefined;
+    state.lastFetch.history = Date.now();
+
+    const q = "device=" + encodeURIComponent(dev);
+    return Promise.all([
+      fetch("/api/history?" + q + "&days=" + state.wearDays, { cache: "no-store", signal }).then((r) => r.json()),
+      fetch("/api/stats/daily?" + q + "&days=90", { cache: "no-store", signal }).then((r) => r.json()),
+      fetch("/api/stats/monthly?" + q + "&months=12", { cache: "no-store", signal }).then((r) => r.json()),
+    ]).then(([hist, daily, monthly]) => {
+      renderWearHistoryChart(hist.samples || []);
+      const dStats = daily.stats || [];
+      const mStats = monthly.stats || [];
+      renderTrendSummary(dStats, mStats);
+      renderHeatmap(dStats);
+      renderMonthly(mStats);
+    }).catch((err) => {
+      if (err && err.name === "AbortError") return;
+      renderWearHistoryChart([]);
+      renderHeatmap([]);
+      renderMonthly([]);
+    });
+  }
+
+  function loadDiskIO() {
+    state.lastFetch.io = Date.now();
+    return fetch("/api/diskio", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((data) => {
+        state.diskIO = data.devices || [];
+        renderTopStats();
+        renderDiskIOChartsAndPartitions();
+        markTick();
+      })
+      .catch(() => {});
+  }
+
+  function loadSystem() {
+    state.lastFetch.system = Date.now();
+    return fetch("/api/system", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((data) => {
+        state.system = data;
+        renderSystemPanels(data);
+        markTick();
+      })
+      .catch(() => {
+        if (els.sysLoadChartHost && !state.system) {
+          els.sysLoadChartHost.innerHTML = '<div class="empty-inline">系统负载接口请求失败，稍后将自动重试。</div>';
+        }
+      });
+  }
+
+  function pickInitialDevice(devices) {
+    if (!devices || !devices.length) return null;
+    if (state.currentDevice && devices.some((d) => d.name === state.currentDevice)) return state.currentDevice;
+    // 默认选最差设备，若是同等正常/单盘则选第一块
+    let worst = devices[0];
+    devices.forEach((d) => {
+      if (levelRank(d.health.level) > levelRank(worst.health.level)) worst = d;
+    });
+    return worst.name;
+  }
+
+  function applyHealthData(data) {
+    const prevDev = state.currentDevice;
+    state.overall = data.overall || "unknown";
+    state.generatedAt = data.generated_at;
+    state.devices = data.devices || [];
+    state.currentDevice = pickInitialDevice(state.devices);
+
+    if (data.error) {
+      setConn("warn", "扫描异常", "后端扫描出错：" + data.error);
+    } else {
+      setConn("ok", "已连接", "");
+    }
+
+    renderAllDeviceViews();
+    if (els.lastScan) els.lastScan.textContent = fmtDateTime(data.generated_at);
+    markTick();
+
+    if (state.lastFetch.history === 0 || prevDev !== state.currentDevice) {
+      loadDeviceHistoryAndStats();
+    }
+    loadEvents();
+  }
+
+  function loadHealth() {
+    state.lastFetch.health = Date.now();
+    return fetch("/api/health", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(applyHealthData)
+      .catch((err) => {
+        setConn("crit", "连接断开", "暂时无法连接 EmmcGuard 后端（" + err.message + "），将自动重试。");
+      });
+  }
+
+  function refreshAllNow(forceScan) {
+    if (forceScan && els.scanBtn) {
+      els.scanBtn.disabled = true;
+      els.scanBtn.classList.add("is-spinning");
+    }
+    const healthPromise = forceScan
+      ? fetch("/api/scan", { method: "POST", cache: "no-store" })
+          .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+          .then((d) => { state.lastFetch.health = Date.now(); applyHealthData(d); })
+          .catch((err) => setConn("crit", "连接断开", "手动扫描失败：" + err.message))
+      : loadHealth();
+
+    return Promise.all([healthPromise, loadDiskIO(), loadSystem(), loadDeviceHistoryAndStats(), loadEvents()]).finally(() => {
+      if (forceScan && els.scanBtn) {
+        els.scanBtn.disabled = false;
+        els.scanBtn.classList.remove("is-spinning");
+      }
+    });
+  }
+
+  function scheduleLiveLoop() {
+    if (state.liveTimer) {
+      clearInterval(state.liveTimer);
+      state.liveTimer = null;
+    }
+    if (!state.liveEnabled) return;
+
+    state.liveTimer = setInterval(() => {
+      if (document.hidden) return;
+      const now = Date.now();
+      loadDiskIO();
+      loadSystem();
+      if (now - state.lastFetch.health >= Math.max(15000, state.refreshMs * 3)) loadHealth();
+      if (now - state.lastFetch.history >= 60000) loadDeviceHistoryAndStats();
+    }, state.refreshMs);
+  }
+
+  function syncSelectFace(selectEl, faceEl) {
+    if (!selectEl || !faceEl) return;
+    const opt = selectEl.options[selectEl.selectedIndex];
+    faceEl.textContent = opt ? opt.textContent : selectEl.value;
+  }
+
+  function initLiveControls() {
+    try {
+      const savedOn = localStorage.getItem("eg-live-on");
+      if (savedOn === "false") state.liveEnabled = false;
+      const savedMs = Number(localStorage.getItem("eg-refresh-ms"));
+      if ([2000, 5000, 10000, 30000].includes(savedMs)) state.refreshMs = savedMs;
+    } catch (e) {}
+
+    const syncUi = () => {
+      if (els.liveToggleBtn) {
+        els.liveToggleBtn.classList.toggle("is-on", state.liveEnabled);
+        els.liveToggleBtn.setAttribute("aria-pressed", String(state.liveEnabled));
+        const lbl = els.liveToggleBtn.querySelector(".live-label");
+        if (lbl) lbl.textContent = state.liveEnabled ? "实时" : "暂停";
+      }
+      if (els.refreshSelect) {
+        els.refreshSelect.value = String(state.refreshMs);
+        els.refreshSelect.disabled = !state.liveEnabled;
+        syncSelectFace(els.refreshSelect, els.refreshFace);
+      }
+    };
+
+    syncUi();
+
+    if (els.liveToggleBtn) {
+      els.liveToggleBtn.addEventListener("click", () => {
+        state.liveEnabled = !state.liveEnabled;
+        try { localStorage.setItem("eg-live-on", String(state.liveEnabled)); } catch (e) {}
+        syncUi();
+        if (state.liveEnabled) {
+          loadDiskIO();
+          loadSystem();
+        }
+        scheduleLiveLoop();
+      });
+    }
+
+    if (els.refreshSelect) {
+      els.refreshSelect.addEventListener("change", () => {
+        const ms = Number(els.refreshSelect.value);
+        syncSelectFace(els.refreshSelect, els.refreshFace);
+        if ([2000, 5000, 10000, 30000].includes(ms)) {
+          state.refreshMs = ms;
+          try { localStorage.setItem("eg-refresh-ms", String(ms)); } catch (e) {}
+          scheduleLiveLoop();
+        }
+      });
+    }
+  }
+
+  // ---------- 交互绑定 ----------
+
+  document.querySelectorAll("[data-wear-days]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.wearDays = Number(btn.getAttribute("data-wear-days")) || 90;
+      document.querySelectorAll("[data-wear-days]").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      loadDeviceHistoryAndStats();
+    });
+  });
+
+  document.querySelectorAll("[data-part-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.partCompareMode = btn.getAttribute("data-part-mode") || "24h";
+      document.querySelectorAll("[data-part-mode]").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      renderDiskIOChartsAndPartitions();
+    });
+  });
+
+  if (els.bpsTableBtn && els.bpsTableWrap) {
+    els.bpsTableBtn.addEventListener("click", () => {
+      state.bpsTableOpen = !state.bpsTableOpen;
+      els.bpsTableBtn.setAttribute("aria-expanded", String(state.bpsTableOpen));
+      els.bpsTableWrap.hidden = !state.bpsTableOpen;
+    });
+  }
+  if (els.iopsTableBtn && els.iopsTableWrap) {
+    els.iopsTableBtn.addEventListener("click", () => {
+      state.iopsTableOpen = !state.iopsTableOpen;
+      els.iopsTableBtn.setAttribute("aria-expanded", String(state.iopsTableOpen));
+      els.iopsTableWrap.hidden = !state.iopsTableOpen;
+    });
+  }
+  if (els.wearTableBtn && els.wearTableWrap) {
+    els.wearTableBtn.addEventListener("click", () => {
+      state.wearTableOpen = !state.wearTableOpen;
+      els.wearTableBtn.setAttribute("aria-expanded", String(state.wearTableOpen));
+      els.wearTableWrap.hidden = !state.wearTableOpen;
+    });
+  }
+  if (els.sysLoadTableBtn && els.sysLoadTableWrap) {
+    els.sysLoadTableBtn.addEventListener("click", () => {
+      state.sysLoadTableOpen = !state.sysLoadTableOpen;
+      els.sysLoadTableBtn.setAttribute("aria-expanded", String(state.sysLoadTableOpen));
+      els.sysLoadTableWrap.hidden = !state.sysLoadTableOpen;
+    });
+  }
+  if (els.sysNetTableBtn && els.sysNetTableWrap) {
+    els.sysNetTableBtn.addEventListener("click", () => {
+      state.sysNetTableOpen = !state.sysNetTableOpen;
+      els.sysNetTableBtn.setAttribute("aria-expanded", String(state.sysNetTableOpen));
+      els.sysNetTableWrap.hidden = !state.sysNetTableOpen;
+    });
+  }
+  document.querySelectorAll("[data-disk-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.diskFilter = btn.getAttribute("data-disk-filter") || "all";
+      document.querySelectorAll("[data-disk-filter]").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      renderDisksHealthSection(state.system);
+    });
+  });
+  if (els.monthlyTableToggle && els.monthlyTableWrap) {
+    els.monthlyTableToggle.addEventListener("click", () => {
+      state.monthlyTableOpen = !state.monthlyTableOpen;
+      els.monthlyTableToggle.setAttribute("aria-expanded", String(state.monthlyTableOpen));
+      els.monthlyTableWrap.hidden = !state.monthlyTableOpen;
+    });
+  }
+
+  try {
+    const savedEx = Number(localStorage.getItem("eg-endurance-x"));
+    if ([500, 1000, 3000].includes(savedEx)) state.enduranceFactor = savedEx;
+  } catch (e) {}
+  if (els.enduranceSelect) {
+    els.enduranceSelect.value = String(state.enduranceFactor);
+    syncSelectFace(els.enduranceSelect, els.enduranceFace);
+    els.enduranceSelect.addEventListener("change", () => {
+      const val = Number(els.enduranceSelect.value);
+      syncSelectFace(els.enduranceSelect, els.enduranceFace);
+      if ([500, 1000, 3000].includes(val)) {
+        state.enduranceFactor = val;
+        try { localStorage.setItem("eg-endurance-x", String(val)); } catch (e) {}
+        renderTopStats();
+      }
+    });
+  }
+
+  if (els.eventScopeAll && els.eventScopeCurrent) {
+    const setScope = (scope) => {
+      state.eventScope = scope;
+      els.eventScopeAll.setAttribute("aria-pressed", String(scope === "all"));
+      els.eventScopeCurrent.setAttribute("aria-pressed", String(scope === "current"));
+      loadEvents();
+    };
+    els.eventScopeAll.addEventListener("click", () => setScope("all"));
+    els.eventScopeCurrent.addEventListener("click", () => setScope("current"));
+  }
+
+  if (els.scanBtn) els.scanBtn.addEventListener("click", () => refreshAllNow(true));
+  if (els.connRetryBtn) els.connRetryBtn.addEventListener("click", () => refreshAllNow(false));
+
+  fetch("/api/version", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((v) => { if (els.verText) els.verText.textContent = v.version || "dev"; })
+    .catch(() => {});
+
+  initTheme();
+  initSectionNav();
+  initDonate();
+  initConsentFlow();
+  initLiveControls();
+
+  refreshAllNow(false);
+  scheduleLiveLoop();
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.liveEnabled) {
+      refreshAllNow(false);
+    }
+  });
+})();

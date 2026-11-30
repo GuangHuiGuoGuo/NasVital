@@ -1,0 +1,8 @@
+.git
+.github
+.DS_Store
+*.md
+!README.md
+data/
+*.tmp
+emmcguard
