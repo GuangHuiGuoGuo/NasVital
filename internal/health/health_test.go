@@ -214,3 +214,20 @@ func TestParseSmartJSON_NVMeAndSATA(t *testing.T) {
 		t.Fatalf("isVirtualOrLoopbackNIC filtering failed")
 	}
 }
+
+func TestBayHubSMARTDoesNotInventJEDECLifetime(t *testing.T) {
+	raw := []byte(`{"model_name":"BAYHUB Samsung-BJTD4R-0x0003-32GB","smart_status":{"passed":true},"nvme_smart_health_information_log":{"percentage_used":5,"available_spare":100,"power_on_hours":11729,"data_units_written":33173828}}`)
+	disk, err := ParseSmartJSON(DiskSMART{Device: "/dev/nvme1n1"}, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disk.UsedPercent == nil || *disk.UsedPercent != 5 {
+		t.Fatalf("bridge percentage changed: %+v", disk)
+	}
+	if disk.WearSource != "桥接层 NVMe SMART percentage_used" {
+		t.Fatalf("missing source: %+v", disk)
+	}
+	if disk.EstRemainDays != nil || disk.EstTotalTBW != nil {
+		t.Fatalf("unverified bridge must not extrapolate endurance: %+v", disk)
+	}
+}

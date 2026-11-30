@@ -101,7 +101,7 @@
       }
     }
 
-    let estText = "样本积累中";
+    let estText = primary.bridge ? "桥接 eMMC，JEDEC 寄存器未取得" : "样本积累中";
     if (worstTyp >= 11 || remainPct === 0) {
       estText = "0 天（超限）";
     } else if (remainBytes != null && stableDaily > 512) {
@@ -177,7 +177,7 @@
       report.top_writers.forEach((w, idx) => {
         lines.push((idx + 1) + ". **" + w.name + "**" + (w.container ? "（" + w.container + "）" : "") + " — 实时 " + fmtBpsHuman(w.write_bytes_per_sec) + " · 累计 " + fmtBytesHuman(w.total_write_bytes));
         if (w.active_files && w.active_files.length) {
-          lines.push("   - 活跃写入文件：`" + w.active_files[0] + "`");
+          lines.push("   - 以可写模式打开的文件：`" + w.active_files[0] + "`");
         }
       });
       lines.push("");

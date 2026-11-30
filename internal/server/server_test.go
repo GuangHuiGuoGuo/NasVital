@@ -498,3 +498,48 @@ func TestRealModeWritersMultiPeriod(t *testing.T) {
 		}
 	}
 }
+
+func TestBayHubSystemDiskAndPartitionIO(t *testing.T) {
+	sysRoot, procRoot := t.TempDir(), t.TempDir()
+	writeTestFile(t, filepath.Join(sysRoot, "block/nvme1n1/device/model"), "BAYHUB Samsung-BJTD4R-0x0003-32GB\n")
+	writeTestFile(t, filepath.Join(sysRoot, "block/nvme1n1/size"), "61071360\n")
+	// An ordinary NVMe data disk must not become an eMMC system disk.
+	writeTestFile(t, filepath.Join(sysRoot, "block/nvme0n1/device/model"), "ZHITAI TiPlus7100 1TB\n")
+	setStats := func(sectors int) {
+		writeTestFile(t, filepath.Join(procRoot, "diskstats"), fmt.Sprintf("259 0 nvme1n1 0 0 0 0 100 0 %d 0 0 0 0\n259 4 nvme1n1p4 0 0 0 0 50 0 %d 0 0 0 0\n", sectors, sectors/2))
+	}
+	setStats(1000)
+	s, err := New(Config{SysRoot: sysRoot, ProcRoot: procRoot, DataDir: t.TempDir(), ScanInterval: time.Minute, Retain: 24 * time.Hour, MinGap: time.Hour, WebFS: webui.Files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if len(s.last) != 1 || !s.last[0].Bridge || s.last[0].Name != "nvme1n1" {
+		t.Fatalf("bridge recognition: %+v", s.last)
+	}
+	if s.last[0].LifeTimeTypA != -1 || s.last[0].Health.UsedPercent != -1 {
+		t.Fatalf("fabricated JEDEC wear: %+v", s.last[0])
+	}
+	s.sampleDiskIO()
+	s.ioMu.Lock()
+	s.ioLastAt = time.Now().Add(-2 * time.Second)
+	s.ioMu.Unlock()
+	setStats(5096)
+	s.sampleDiskIO()
+	recorder := httptest.NewRecorder()
+	s.handleDiskIO(recorder, httptest.NewRequest(http.MethodGet, "/api/diskio", nil))
+	var response struct {
+		Devices []diskIODevice `json:"devices"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Devices) != 2 {
+		t.Fatalf("missing system disk or partition: %s", recorder.Body.String())
+	}
+	for _, disk := range response.Devices {
+		if disk.WriteBps <= 0 {
+			t.Fatalf("missing live write rate: %+v", disk)
+		}
+	}
+}

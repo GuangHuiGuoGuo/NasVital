@@ -954,7 +954,7 @@
     const remainFrac = remainPct != null ? remainPct / 100 : (dev.pre_eol_info === 1 ? 0.5 : null);
 
     const calibratedTierBytes = Number(disk && disk.calibrated_tier_bytes) || 0;
-    let totalRatedBytes = sizeBytes > 0 ? sizeBytes * enduranceFactor : 0;
+    let totalRatedBytes = sizeBytes > 0 && !dev.bridge ? sizeBytes * enduranceFactor : 0;
     let remainBytes = (totalRatedBytes > 0 && remainFrac != null) ? totalRatedBytes * remainFrac : null;
     if (calibratedTierBytes > 0 && worstTyp >= 1 && worstTyp <= 10) {
       totalRatedBytes = calibratedTierBytes * 10;
@@ -1066,6 +1066,15 @@
       const lvl = safeLevel(dev.health && dev.health.level);
       const worstTyp = Math.max(dev.life_time_typ_a || 0, dev.life_time_typ_b || 0);
       const calc = calcRemainingLifespan(dev, disk, state.enduranceFactor);
+      if (dev.bridge) {
+        Object.assign(calc, {
+          remainPct: null, remainBytes: null, totalRatedBytes: 0,
+          timeText: "JEDEC 寄存器未取得", level: "unknown",
+          basisLabel: "BAYHUB NVMe 桥接 eMMC",
+          adjText: "系统盘写入监控可用", adjLevel: "unknown",
+          instantHint: "桥接层 SMART 寿命读数请查看物理硬盘健康。",
+        });
+      }
 
       if (els.lifespanDevTag) {
         els.lifespanDevTag.textContent = dev.name + (dev.model ? " · " + dev.model : "");
@@ -1109,7 +1118,7 @@
             ? remParts[0] + " / " + totParts[0] + " " + totParts[1]
             : remStr + " / " + totStr;
         } else {
-          els.lifespanBudgetVal.textContent = "容量未知";
+          els.lifespanBudgetVal.textContent = dev.bridge ? "未取得耐久规格" : "容量未知";
         }
       }
 
@@ -1471,11 +1480,11 @@
   function renderDiskIOChartsAndPartitions() {
     const group = getActiveDiskGroup();
     if (!group) {
-      if (els.bpsChartHost) els.bpsChartHost.innerHTML = '<div class="empty-inline">暂无写入数据（需只读挂载主机 /proc）</div>';
+      if (els.bpsChartHost) els.bpsChartHost.innerHTML = '<div class="empty-inline">暂无系统盘写入数据，请检查设备识别及采集状态</div>';
       if (els.iopsChartHost) els.iopsChartHost.innerHTML = '<div class="empty-inline">暂无 IOPS 数据</div>';
       if (els.bpsLegendHost) els.bpsLegendHost.innerHTML = "";
       if (els.iopsLegendHost) els.iopsLegendHost.innerHTML = "";
-      if (els.partTopHint) els.partTopHint.textContent = "等待挂载 /proc/diskstats";
+      if (els.partTopHint) els.partTopHint.textContent = "暂无已识别系统盘的分区统计";
       if (els.partCompareHost) els.partCompareHost.innerHTML = '<div class="empty-inline">暂无分区对比数据</div>';
       return;
     }
@@ -1840,7 +1849,7 @@
     if (els.writersBadge) els.writersBadge.textContent = "Top " + list.length;
     if (els.writersSubHint) {
       if (period === "live") {
-        els.writersSubHint.textContent = "实时写入速率 · 含 Top 3 活跃写入文件";
+        els.writersSubHint.textContent = "实时写入速率 · 含 Top 3 以可写模式打开的文件";
       } else {
         els.writersSubHint.textContent = (snap.period_label || "周期累计排行") + " · 按写入总量降序";
       }
@@ -1953,7 +1962,7 @@
     if (!dev) {
       els.diagBadge.className = "status-badge unknown";
       els.diagBadge.textContent = "无设备";
-      els.diagBody.innerHTML = '<div class="empty-inline">没有检测到 eMMC 设备，请检查 /sys 挂载。</div>';
+      els.diagBody.innerHTML = '<div class="empty-inline">尚未识别 eMMC 系统盘，请检查设备类型及采集状态。</div>';
       return;
     }
 
@@ -2250,7 +2259,7 @@
         const wLvl = d.used_percent >= 95 ? "crit" : d.used_percent >= 80 ? "warn" : "ok";
         wearBlock =
           '<div class="disk-wear-block">' +
-            '<div class="disk-wear-head"><span>SSD 剩余寿命' + (d.available_spare != null ? "（备用块 " + d.available_spare + "%）" : "") + "</span><b>余 " + rem + "% · 已用 " + d.used_percent + "%</b></div>" +
+            '<div class="disk-wear-head"><span>' + (d.wear_source && d.wear_source.startsWith("桥接层") ? "桥接固件报告的剩余寿命" : "SSD 剩余寿命") + (d.available_spare != null ? "（备用块 " + d.available_spare + "%）" : "") + "</span><b>余 " + rem + "% · 已用 " + d.used_percent + "%</b></div>" +
             '<span class="bar-track"><span class="bar-fill ' + wLvl + '" style="width:' + rem + '%"></span></span>' +
           "</div>";
       }
