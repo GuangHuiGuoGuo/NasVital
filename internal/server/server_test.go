@@ -1,6 +1,8 @@
 package server
 
 import (
+	"emmcguard/internal/emmc"
+	"emmcguard/internal/health"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -541,5 +543,34 @@ func TestBayHubSystemDiskAndPartitionIO(t *testing.T) {
 		if disk.WriteBps <= 0 {
 			t.Fatalf("missing live write rate: %+v", disk)
 		}
+	}
+}
+
+func TestBridgeHealthRefreshAndScanReset(t *testing.T) {
+	five := 5
+	s := &Server{last: []emmc.Device{{Name: "nvme1n1", Model: "BAYHUB Samsung", Bridge: true}}}
+	disks := []health.DiskSMART{{Device: "/dev/nvme1n1", Model: "BAYHUB Samsung", Available: true, UsedPercent: &five}}
+	s.refreshBridgeHealth(disks)
+	previous := s.last
+	if previous[0].Health.UsedPercent != 5 {
+		t.Fatal(previous)
+	}
+	rebuilt := []emmc.Device{{Name: "nvme1n1", Model: "BAYHUB Samsung", Bridge: true}}
+	s.mu.Lock()
+	s.applyBridgeLocked(rebuilt)
+	s.mu.Unlock()
+	if rebuilt[0].Health.UsedPercent != 5 {
+		t.Fatal(rebuilt)
+	}
+	// A full failed sample must clear the previous conclusion without mutating HTTP snapshots.
+	s.refreshBridgeHealth(nil)
+	if s.last[0].Health.UsedPercent != -1 || previous[0].Health.UsedPercent != 5 {
+		t.Fatalf("invalid cache reset: %+v %+v", s.last, previous)
+	}
+	// Identical models on another disk cannot inherit the first disk's wear.
+	disks[0].Device = "/dev/nvme2n1"
+	s.refreshBridgeHealth(disks)
+	if s.last[0].Health.UsedPercent != -1 {
+		t.Fatal(s.last)
 	}
 }

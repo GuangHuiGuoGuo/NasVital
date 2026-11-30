@@ -18,5 +18,5 @@ jobs:
           IMAGE: ghcr.io/guanghuiguoguo/nasvital:bayhub-test
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          docker build --build-arg VERSION=0.3.1-bayhub.1 -t "$IMAGE" .
+          docker build --build-arg VERSION=0.3.1-bayhub.2 -t "$IMAGE" .
           docker push "$IMAGE"

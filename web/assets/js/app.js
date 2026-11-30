@@ -1067,12 +1067,15 @@
       const worstTyp = Math.max(dev.life_time_typ_a || 0, dev.life_time_typ_b || 0);
       const calc = calcRemainingLifespan(dev, disk, state.enduranceFactor);
       if (dev.bridge) {
+        const h = dev.health || {};
+        const hasSmart = h.source === "nvme_smart_bridge" && h.used_percent >= 0;
         Object.assign(calc, {
           remainPct: null, remainBytes: null, totalRatedBytes: 0,
-          timeText: "JEDEC 寄存器未取得", level: "unknown",
+          timeText: hasSmart ? "桥接层 SMART 已用 " + h.used_percent + "%" : "JEDEC 寄存器未取得",
+          level: hasSmart ? lvl : "unknown",
           basisLabel: "BAYHUB NVMe 桥接 eMMC",
-          adjText: "系统盘写入监控可用", adjLevel: "unknown",
-          instantHint: "桥接层 SMART 寿命读数请查看物理硬盘健康。",
+          adjText: hasSmart ? "JEDEC Type A/B 暂未取得" : "系统盘写入监控可用", adjLevel: "unknown",
+          instantHint: hasSmart ? "已采用桥接层 NVMe SMART percentage_used，由桥接固件换算。" : "桥接层 SMART 寿命读数请查看物理硬盘健康。",
         });
       }
 
@@ -1123,12 +1126,12 @@
       }
 
       els.statEolPanel.className = "gpanel stat-panel status-solid " + lvl;
-      els.statEolVal.textContent = EOL_SHORT[lvl] || "无数据";
+      els.statEolVal.textContent = dev.bridge ? "未取得" : (EOL_SHORT[lvl] || "无数据");
       els.statEolRaw.textContent = dev.raw_pre_eol_info ? "EOL " + dev.raw_pre_eol_info : "—";
       if (worstTyp >= 11 && dev.pre_eol_info === 1) {
         els.statEolSub.textContent = "固件预寿命仍报正常，但 life_time 已超上限";
       } else {
-        els.statEolSub.textContent = dev.health && dev.health.level_label ? dev.health.level_label : "暂无结论";
+        els.statEolSub.textContent = dev.bridge ? "桥接层 SMART 信息见左侧，原生 PRE_EOL_INFO 暂未取得" : (dev.health && dev.health.level_label ? dev.health.level_label : "暂无结论");
       }
 
       if (els.statTierBadge) {

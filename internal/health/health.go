@@ -920,7 +920,7 @@ func ParseSmartJSONWithOptions(base DiskSMART, rawJSON []byte, opts ProbeOptions
 			CriticalWarning   int64   `json:"critical_warning"`
 			Temperature       float64 `json:"temperature"`
 			AvailableSpare    int     `json:"available_spare"`
-			PercentageUsed    int     `json:"percentage_used"`
+			PercentageUsed    *int    `json:"percentage_used"`
 			DataUnitsWritten  int64   `json:"data_units_written"`
 			PowerOnHours      int64   `json:"power_on_hours"`
 			MediaErrors       int64   `json:"media_errors"`
@@ -992,12 +992,13 @@ func ParseSmartJSONWithOptions(base DiskSMART, rawJSON []byte, opts ProbeOptions
 
 	if nl := payload.NVMeLog; nl != nil {
 		d.Kind = "NVMe SSD"
-		used := nl.PercentageUsed
 		spare := nl.AvailableSpare
-		d.UsedPercent = &used
-		d.WearSource = "NVMe SMART percentage_used"
-		if strings.HasPrefix(strings.ToUpper(d.Model), "BAYHUB ") {
-			d.WearSource = "桥接层 NVMe SMART percentage_used"
+		d.UsedPercent = nl.PercentageUsed
+		if nl.PercentageUsed != nil {
+			d.WearSource = "NVMe SMART percentage_used"
+			if strings.HasPrefix(strings.ToUpper(d.Model), "BAYHUB ") {
+				d.WearSource = "桥接层 NVMe SMART percentage_used"
+			}
 		}
 		d.AvailableSpare = &spare
 		d.MediaErrors = nl.MediaErrors

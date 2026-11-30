@@ -231,3 +231,16 @@ func TestBayHubSMARTDoesNotInventJEDECLifetime(t *testing.T) {
 		t.Fatalf("unverified bridge must not extrapolate endurance: %+v", disk)
 	}
 }
+
+func TestNVMeMissingWearIsNotZero(t *testing.T) {
+	for _, raw := range []string{`{"nvme_smart_health_information_log":{}}`, `{"nvme_smart_health_information_log":{"percentage_used":null}}`} {
+		d, err := ParseSmartJSON(DiskSMART{Device: "/dev/nvme1n1"}, []byte(raw))
+		if err != nil || d.UsedPercent != nil {
+			t.Fatalf("missing percentage: %+v %v", d, err)
+		}
+	}
+	d, err := ParseSmartJSON(DiskSMART{Device: "/dev/nvme1n1"}, []byte(`{"nvme_smart_health_information_log":{"percentage_used":0}}`))
+	if err != nil || d.UsedPercent == nil || *d.UsedPercent != 0 {
+		t.Fatalf("zero percentage: %+v %v", d, err)
+	}
+}

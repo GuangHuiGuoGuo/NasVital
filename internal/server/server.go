@@ -53,6 +53,7 @@ type Server struct {
 	last       []emmc.Device
 	lastErr    string
 	lastAt     time.Time
+	bridgeSMART map[string]health.DiskSMART // protected by mu, replaced on each full SMART sample
 
 	// 实时写入统计（独立于上面的寿命寄存器扫描，采样频率更高）。
 	ioMu      sync.Mutex
@@ -304,6 +305,45 @@ func (s *Server) pruneLoop() {
 	}
 }
 
+// applyBridgeLocked 合并同盘符、同型号的 SMART 结果。调用方持有 s.mu。
+func (s *Server) applyBridgeLocked(devices []emmc.Device) {
+	for i := range devices {
+		d := &devices[i]
+		smart, ok := s.bridgeSMART[d.Name]
+		if !d.Bridge || !ok || !smart.Available || strings.TrimSpace(smart.Model) != strings.TrimSpace(d.Model) {
+			continue
+		}
+		d.ApplyBridgeSmart(smart.UsedPercent)
+		if smart.HealthLevel == "crit" || (smart.HealthLevel == "warn" && d.Health.Level != "crit") {
+			d.Health.Level = smart.HealthLevel
+			d.Health.LevelLabel = smart.HealthHeadline
+		}
+	}
+}
+
+// refreshBridgeHealth 发布完整 SMART 采样结果，并撤销失效的旧结论。
+func (s *Server) refreshBridgeHealth(disks []health.DiskSMART) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bridgeSMART = make(map[string]health.DiskSMART)
+	for _, disk := range disks {
+		if disk.Available && strings.HasPrefix(strings.ToUpper(disk.Model), "BAYHUB ") {
+			s.bridgeSMART[filepath.Base(disk.Device)] = disk
+		}
+	}
+	devices := append([]emmc.Device(nil), s.last...)
+	for i := range devices {
+		if devices[i].Bridge {
+			devices[i].Health = emmc.Health{
+				Level: "unknown", LevelLabel: "桥接 SMART 暂未取得", UsedPercent: -1,
+				Source: "nvme_bridge", Headline: "等待可用的桥接层 SMART 磨损数据。",
+			}
+		}
+	}
+	s.applyBridgeLocked(devices)
+	s.last = devices
+}
+
 func (s *Server) scanOnce() {
 	var devices []emmc.Device
 	var err error
@@ -321,6 +361,7 @@ func (s *Server) scanOnce() {
 		log.Printf("扫描 eMMC 设备失败：%v", err)
 	} else {
 		s.lastErr = ""
+		s.applyBridgeLocked(devices)
 		s.last = devices
 	}
 	s.mu.Unlock()
@@ -643,6 +684,10 @@ func (s *Server) sampleSystem(withSMART bool) {
 	}
 	opts := s.probeOptions()
 	info := s.sysSampler.SampleWithOptions(s.cfg.SysRoot, s.cfg.ProcRoot, withSMART, opts)
+	// 注册在 sysMu.Unlock 前，退出时先释放 sysMu，再发布桥接状态。
+	if withSMART {
+		defer func() { s.refreshBridgeHealth(info.Disks) }()
+	}
 
 	// 持久化每日磁盘 SMART 快照并附加 7 天增量 + 长期日均写入 + 寿命预估
 	today := info.GeneratedAt.Local().Format("2006-01-02")
