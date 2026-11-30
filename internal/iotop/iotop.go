@@ -20,20 +20,35 @@ import (
 
 // WriterProc 描述一个活跃写入进程或容器。
 type WriterProc struct {
-	PID             int      `json:"pid"`
-	Name            string   `json:"name"`
-	Command         string   `json:"command,omitempty"`
-	Container       string   `json:"container,omitempty"`       // 容器短 ID 或 systemd 服务名
-	Category        string   `json:"category"`                  // "docker" | "system" | "app"
-	WriteBytesPerSec float64 `json:"write_bytes_per_sec"`       // 实时物理落盘写入速率（B/s）
-	TotalWriteBytes uint64   `json:"total_write_bytes"`         // 进程启动至今累计落盘写入字节
-	ActiveFiles     []string `json:"active_files,omitempty"`    // 仅对 Top 3 填充的当前活跃写入文件
+	PID              int      `json:"pid"`
+	Name             string   `json:"name"`
+	Command          string   `json:"command,omitempty"`
+	Container        string   `json:"container,omitempty"`       // 容器短 ID 或 systemd 服务名
+	Category         string   `json:"category"`                  // "docker" | "system" | "app"
+	WriteBytesPerSec float64  `json:"write_bytes_per_sec"`       // 实时物理落盘写入速率（B/s）
+	TotalWriteBytes  uint64   `json:"total_write_bytes"`         // 进程启动至今累计落盘写入字节
+	PeriodWriteBytes uint64   `json:"period_write_bytes,omitempty"` // 日/月/总周期榜单写入字节
+	ActiveFiles      []string `json:"active_files,omitempty"`    // 仅对 Top 3 填充的当前活跃写入文件
+}
+
+// ProcDelta 描述单次采样周期内单个进程/容器身份产生的新增写入增量与开机累计值。
+type ProcDelta struct {
+	Key        string
+	Name       string
+	Container  string
+	Category   string
+	Command    string
+	DeltaBytes uint64
+	BootTotal  uint64
 }
 
 // Snapshot 是 /api/writers 返回的完整实时写入追踪快照。
 type Snapshot struct {
 	GeneratedAt time.Time         `json:"generated_at"`
 	Available   bool              `json:"available"`
+	Period      string            `json:"period,omitempty"`       // "live" | "day" | "month" | "total"
+	PeriodLabel string            `json:"period_label,omitempty"` // 周期中文标签
+	TrackedDays int               `json:"tracked_days,omitempty"`
 	Note        string            `json:"note,omitempty"`
 	Mounts      map[string]string `json:"mounts,omitempty"` // dev base name -> readable mount point
 	Writers     []WriterProc      `json:"writers"`
@@ -44,11 +59,13 @@ type procSample struct {
 	at         time.Time
 }
 
-// Sampler 维护上一次各 PID 的 write_bytes 计数器，用于无阻塞差值计算速率。
+// Sampler 维护上一次各 PID 的 write_bytes 计数器，用于无阻塞差值计算速率与周期增量。
 type Sampler struct {
-	mu   sync.Mutex
-	prev map[int]procSample
-	last Snapshot
+	mu           sync.Mutex
+	prev         map[int]procSample
+	seeded       bool
+	lastSampleAt time.Time
+	last         Snapshot
 }
 
 // NewSampler 构造写入进程追踪采样器。
@@ -65,13 +82,15 @@ func (s *Sampler) Last() Snapshot {
 	return s.last
 }
 
-// Reset 清空上一次采样 PID 计数器缓存（在空闲休眠或关闭进程追踪时调用，避免残留退出 PID 占内存）。
+// Reset 清空上一次采样 PID 计数器缓存（在关闭进程追踪时调用，避免残留退出 PID 占内存）。
 func (s *Sampler) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.prev) > 0 {
 		s.prev = make(map[int]procSample)
 	}
+	s.seeded = false
+	s.lastSampleAt = time.Time{}
 }
 
 func resolveProcRoot(procRoot string) string {
@@ -185,8 +204,15 @@ func sanitizeMountLabel(mp string) string {
 	return phoneSegRe.ReplaceAllString(mp, "/***${2}")
 }
 
-// Sample 执行一次进程写入采样并返回 Top 10 写入进程与 Top 3 活跃打开文件。
+// Sample 执行一次完整进程写入采样（含 Top 3 活跃打开文件）并返回快照。
 func (s *Sampler) Sample(procRoot string) Snapshot {
+	snap, _ := s.SampleWithDeltas(procRoot, true)
+	return snap
+}
+
+// SampleWithDeltas 执行进程写入采样，同时输出本周期各进程/容器的聚合增量（供日/月/总排行榜持久化）。
+// inspectFiles=false 时跳过 /proc/<pid>/fd 扫描，用于无人查看页面时的极低开销后台增量统计。
+func (s *Sampler) SampleWithDeltas(procRoot string, inspectFiles bool) (Snapshot, []ProcDelta) {
 	procRoot = resolveProcRoot(procRoot)
 	now := time.Now()
 	mounts := ResolveMounts(procRoot)
@@ -196,13 +222,15 @@ func (s *Sampler) Sample(procRoot string) Snapshot {
 		snap := Snapshot{
 			GeneratedAt: now,
 			Available:   false,
+			Period:      "live",
+			PeriodLabel: "实时写入速率",
 			Note:        "无法读取宿主机 /proc 目录：" + err.Error(),
 			Mounts:      mounts,
 		}
 		s.mu.Lock()
 		s.last = snap
 		s.mu.Unlock()
-		return snap
+		return snap, nil
 	}
 
 	s.mu.Lock()
@@ -210,9 +238,12 @@ func (s *Sampler) Sample(procRoot string) Snapshot {
 	for k, v := range s.prev {
 		prevMap[k] = v
 	}
+	wasSeeded := s.seeded
+	prevAt := s.lastSampleAt
 	s.mu.Unlock()
 
 	nextMap := make(map[int]procSample, len(prevMap))
+	deltaAgg := make(map[string]*ProcDelta)
 	var candidates []WriterProc
 	var readableIO, deniedIO int
 
@@ -236,14 +267,26 @@ func (s *Sampler) Sample(procRoot string) Snapshot {
 		nextMap[pid] = procSample{writeBytes: wBytes, at: now}
 
 		var bps float64
+		var deltaBytes uint64
 		if prev, ok := prevMap[pid]; ok {
 			dt := now.Sub(prev.at).Seconds()
-			if dt > 0.1 && wBytes >= prev.writeBytes {
-				bps = float64(wBytes-prev.writeBytes) / dt
+			if wBytes >= prev.writeBytes {
+				deltaBytes = wBytes - prev.writeBytes
+				if dt > 0.1 {
+					bps = float64(deltaBytes) / dt
+				}
+			} else {
+				// PID 被内核复用的新进程
+				deltaBytes = wBytes
+			}
+		} else if wasSeeded && !prevAt.IsZero() && wBytes > 0 {
+			// 仅当该进程确实是在上次采样之后新启动的，才计入本周期新增写入，避免把历史常驻进程开机总量算进「今日」
+			if fi, statErr := os.Stat(pidDir); statErr == nil && fi.ModTime().After(prevAt) {
+				deltaBytes = wBytes
 			}
 		}
 
-		if bps < 1 && wBytes < 64*1024 {
+		if bps < 1 && deltaBytes == 0 && wBytes < 64*1024 {
 			continue
 		}
 
@@ -253,6 +296,22 @@ func (s *Sampler) Sample(procRoot string) Snapshot {
 		}
 		cmd := readCmdline(filepath.Join(pidDir, "cmdline"), name)
 		container, cat := detectContainerOrService(filepath.Join(pidDir, "cgroup"), name, cmd)
+
+		key := name + "|" + container
+		if agg, ok := deltaAgg[key]; ok {
+			agg.DeltaBytes += deltaBytes
+			agg.BootTotal += wBytes
+		} else {
+			deltaAgg[key] = &ProcDelta{
+				Key:        key,
+				Name:       name,
+				Container:  container,
+				Category:   cat,
+				Command:    cmd,
+				DeltaBytes: deltaBytes,
+				BootTotal:  wBytes,
+			}
+		}
 
 		candidates = append(candidates, WriterProc{
 			PID:              pid,
@@ -267,6 +326,10 @@ func (s *Sampler) Sample(procRoot string) Snapshot {
 
 	s.mu.Lock()
 	s.prev = nextMap
+	if readableIO > 0 {
+		s.seeded = true
+		s.lastSampleAt = now
+	}
 	s.mu.Unlock()
 
 	if readableIO == 0 {
@@ -277,13 +340,15 @@ func (s *Sampler) Sample(procRoot string) Snapshot {
 		snap := Snapshot{
 			GeneratedAt: now,
 			Available:   false,
+			Period:      "live",
+			PeriodLabel: "实时写入速率",
 			Note:        note,
 			Mounts:      mounts,
 		}
 		s.mu.Lock()
 		s.last = snap
 		s.mu.Unlock()
-		return snap
+		return snap, nil
 	}
 
 	sort.Slice(candidates, func(i, j int) bool {
@@ -297,13 +362,17 @@ func (s *Sampler) Sample(procRoot string) Snapshot {
 	}
 
 	// 仅为 Top 3 热点写入进程扫描正在以写模式打开的文件路径，保持极低开销
-	for i := 0; i < len(candidates) && i < 3; i++ {
-		candidates[i].ActiveFiles = inspectWritableFiles(filepath.Join(procRoot, strconv.Itoa(candidates[i].PID)), 5)
+	if inspectFiles {
+		for i := 0; i < len(candidates) && i < 3; i++ {
+			candidates[i].ActiveFiles = inspectWritableFiles(filepath.Join(procRoot, strconv.Itoa(candidates[i].PID)), 5)
+		}
 	}
 
 	snap := Snapshot{
 		GeneratedAt: now,
 		Available:   true,
+		Period:      "live",
+		PeriodLabel: "实时写入速率",
 		Mounts:      mounts,
 		Writers:     candidates,
 	}
@@ -313,7 +382,12 @@ func (s *Sampler) Sample(procRoot string) Snapshot {
 	s.mu.Lock()
 	s.last = snap
 	s.mu.Unlock()
-	return snap
+
+	deltas := make([]ProcDelta, 0, len(deltaAgg))
+	for _, d := range deltaAgg {
+		deltas = append(deltas, *d)
+	}
+	return snap, deltas
 }
 
 func readProcWriteBytes(path string) (uint64, error) {
@@ -432,6 +506,8 @@ func inspectWritableFiles(pidDir string, limit int) []string {
 			strings.HasPrefix(target, "/proc/") ||
 			strings.HasPrefix(target, "/sys/") ||
 			strings.HasPrefix(target, "/run/systemd/") ||
+			strings.HasSuffix(target, ".pid") ||
+			strings.HasSuffix(target, ".lock") ||
 			strings.Contains(target, " (deleted)") {
 			continue
 		}

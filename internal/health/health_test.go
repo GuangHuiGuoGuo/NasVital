@@ -167,4 +167,50 @@ func TestParseSmartJSON_NVMeAndSATA(t *testing.T) {
 	if standby.Available || standby.HealthLevel != "unknown" {
 		t.Fatalf("expected standby disk to be skipped gently, got %+v", standby)
 	}
+
+	// 不支持 SAT 透传的 USB 硬盘盒不应误报绿色 ok
+	usbUnsupported := []byte(`{
+		"smartctl": { "exit_status": 2, "messages": [{ "string": "Unknown USB bridge [0x1234:0x5678]" }] }
+	}`)
+	usbDisk, err := ParseSmartJSON(DiskSMART{Device: "/dev/sdd", Kind: "HDD"}, usbUnsupported)
+	if err != nil {
+		t.Fatalf("ParseSmartJSON usb error: %v", err)
+	}
+	if usbDisk.Available || usbDisk.HealthLevel != "unknown" {
+		t.Fatalf("unsupported USB bridge must degrade to available=false/unknown, got %+v", usbDisk)
+	}
+
+	// SATA SSD ID 241 Host_Writes_32MiB + ID 9 + ID 194 回退解析
+	sataSSDRaw := []byte(`{
+		"model_name": "Intel SSDSC2KB480G8",
+		"user_capacity": { "bytes": 480103981056 },
+		"smart_status": { "passed": true },
+		"ata_smart_attributes": {
+			"table": [
+				{ "id": 9, "name": "Power_On_Hours", "value": 100, "raw": { "value": 9120 } },
+				{ "id": 194, "name": "Temperature_Celsius", "value": 64, "raw": { "value": 180388626468 } },
+				{ "id": 233, "name": "Media_Wearout_Indicator", "value": 92, "raw": { "value": 0 } },
+				{ "id": 241, "name": "Host_Writes_32MiB", "value": 100, "raw": { "value": 1000000 } }
+			]
+		}
+	}`)
+	sataSSD, err := ParseSmartJSON(DiskSMART{Device: "/dev/sde", Kind: "SATA SSD"}, sataSSDRaw)
+	if err != nil {
+		t.Fatalf("ParseSmartJSON sata ssd error: %v", err)
+	}
+	// 180388626468 & 0xFF == 36 °C, 1,000,000 * 32MiB == 33,554,432,000,000 bytes (~33.55 TB)
+	if sataSSD.PowerOnHours != 9120 || sataSSD.TempC != 36 || sataSSD.TotalWrittenBytes != 1000000*32*1024*1024 {
+		t.Fatalf("unexpected SATA SSD fallback attrs: hours=%d temp=%.1f written=%d", sataSSD.PowerOnHours, sataSSD.TempC, sataSSD.TotalWrittenBytes)
+	}
+	if sataSSD.UsedPercent == nil || *sataSSD.UsedPercent != 8 {
+		t.Fatalf("expected SATA SSD used=8%%, got %v", sataSSD.UsedPercent)
+	}
+
+	// NVMe 盘名正则：接受 nvme10n1，拒绝多路径子设备 nvme0c0n1 与分区 nvme0n1p1
+	if !isPhysicalDiskName("nvme10n1") || isPhysicalDiskName("nvme0c0n1") || isPhysicalDiskName("nvme0n1p1") {
+		t.Fatalf("isPhysicalDiskName NVMe matching failed")
+	}
+	if !isVirtualOrLoopbackNIC("vnet0") || !isVirtualOrLoopbackNIC("tailscale0") || isVirtualOrLoopbackNIC("enp2s0") || isVirtualOrLoopbackNIC("bond0") {
+		t.Fatalf("isVirtualOrLoopbackNIC filtering failed")
+	}
 }

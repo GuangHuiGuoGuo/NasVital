@@ -2,9 +2,12 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -282,5 +285,216 @@ func TestDiffUint64NoUnderflow(t *testing.T) {
 	}
 	if got := diffUint64(500, 120); got != 380 {
 		t.Fatalf("expected 380, got %d", got)
+	}
+}
+
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRealModeSampleDiskIO24hAndDWPD 验证真实（非演示）模式下 /proc/diskstats 采样、
+// 1 分钟压缩窗口不会覆盖锚点、24h 写入量与 DWPD 绝不恒为 0、以及容器重启后接续当日累计。
+func TestRealModeSampleDiskIO24hAndDWPD(t *testing.T) {
+	sysRoot := t.TempDir()
+	procRoot := t.TempDir()
+	dataDir := t.TempDir()
+
+	// 构造真实 32GB eMMC sysfs（62500000 扇区 = 32,000,000,000 字节）
+	writeTestFile(t, filepath.Join(sysRoot, "block/mmcblk0/size"), "62500000\n")
+	writeTestFile(t, filepath.Join(sysRoot, "block/mmcblk0/device/name"), "EMMC32G\n")
+	writeTestFile(t, filepath.Join(sysRoot, "block/mmcblk0/device/life_time"), "0x08 0x08\n")
+	writeTestFile(t, filepath.Join(sysRoot, "block/mmcblk0/device/pre_eol_info"), "0x01\n")
+
+	setDiskstats := func(mainSectors, partSectors uint64) {
+		body := fmt.Sprintf(
+			"179 0 mmcblk0 100 0 2048 10 500 0 %d 20 0 10 30\n"+
+				"179 1 mmcblk0p1 50 0 1024 5 250 0 %d 10 0 5 15\n",
+			mainSectors, partSectors,
+		)
+		writeTestFile(t, filepath.Join(procRoot, "diskstats"), body)
+	}
+	setDiskstats(100000, 50000)
+
+	s, err := New(Config{
+		Listen:       ":0",
+		SysRoot:      sysRoot,
+		ProcRoot:     procRoot,
+		DataDir:      dataDir,
+		ScanInterval: time.Minute,
+		Retain:       30 * 24 * time.Hour,
+		MinGap:       time.Hour,
+		WebFS:        webui.Files,
+		Version:      "test-real",
+		Demo:         false,
+	})
+	if err != nil {
+		t.Fatalf("new real server: %v", err)
+	}
+	defer s.Close()
+
+	// Tick 1：建立起点锚点
+	s.sampleDiskIO()
+
+	// Tick 2：模拟 2 秒后写入 +4096 扇区（2 MiB）
+	s.ioMu.Lock()
+	s.ioLastAt = time.Now().Add(-2 * time.Second)
+	s.ioCum["mmcblk0"][0].Time = time.Now().Add(-2 * time.Second)
+	s.ioCum["mmcblk0p1"][0].Time = time.Now().Add(-2 * time.Second)
+	s.ioMu.Unlock()
+	setDiskstats(104096, 52048)
+	s.sampleDiskIO()
+
+	// Tick 3：再过 2 秒写入 +4096 扇区（共 4 MiB），仍在同一分钟内，验证锚点未被覆盖
+	s.ioMu.Lock()
+	s.ioLastAt = time.Now().Add(-2 * time.Second)
+	s.ioMu.Unlock()
+	setDiskstats(108192, 54096)
+	s.sampleDiskIO()
+
+	// Tick 4：跨过 1 分钟边界后再写 +8192 扇区（总计 16384 扇区 = 8 MiB）
+	s.ioMu.Lock()
+	s.ioLastAt = time.Now().Add(-65 * time.Second)
+	s.ioCum["mmcblk0"][0].Time = time.Now().Add(-70 * time.Second)
+	s.ioCum["mmcblk0p1"][0].Time = time.Now().Add(-70 * time.Second)
+	s.ioMu.Unlock()
+	setDiskstats(116384, 58192)
+	s.sampleDiskIO()
+
+	rec := httptest.NewRecorder()
+	s.handleDiskIO(rec, httptest.NewRequest(http.MethodGet, "/api/diskio", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("diskio status = %d", rec.Code)
+	}
+	var resp struct {
+		Devices []diskIODevice `json:"devices"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode diskio: %v", err)
+	}
+	if len(resp.Devices) < 2 {
+		t.Fatalf("expected main disk + partition, got %+v", resp.Devices)
+	}
+	mainDev := resp.Devices[0]
+	partDev := resp.Devices[1]
+	// 16384 扇区 * 512 = 8 MiB
+	if mainDev.Write24hMiB < 7.9 || mainDev.Write24hMiB > 8.1 {
+		t.Fatalf("expected main Write24hMiB ~8.0 MiB, got %.3f MiB", mainDev.Write24hMiB)
+	}
+	if partDev.Write24hMiB < 3.9 || partDev.Write24hMiB > 4.1 {
+		t.Fatalf("expected partition Write24hMiB ~4.0 MiB, got %.3f MiB", partDev.Write24hMiB)
+	}
+	if mainDev.DWPD24h == nil || *mainDev.DWPD24h <= 0 || !mainDev.DWPDExtrapolated {
+		t.Fatalf("expected non-zero extrapolated DWPD24h, got dwpd=%v extrap=%v", mainDev.DWPD24h, mainDev.DWPDExtrapolated)
+	}
+
+	// 验证落盘后重启容器：新建 Server 仍从 daily_io.json 接续今日 8 MiB 而不归零
+	s.Close()
+	s2, err := New(Config{
+		Listen:       ":0",
+		SysRoot:      sysRoot,
+		ProcRoot:     procRoot,
+		DataDir:      dataDir,
+		ScanInterval: time.Minute,
+		Retain:       30 * 24 * time.Hour,
+		MinGap:       time.Hour,
+		WebFS:        webui.Files,
+		Version:      "test-real",
+		Demo:         false,
+	})
+	if err != nil {
+		t.Fatalf("reopen real server: %v", err)
+	}
+	defer s2.Close()
+	s2.sampleDiskIO()
+	rec2 := httptest.NewRecorder()
+	s2.handleDiskIO(rec2, httptest.NewRequest(http.MethodGet, "/api/diskio", nil))
+	var resp2 struct {
+		Devices []diskIODevice `json:"devices"`
+	}
+	_ = json.Unmarshal(rec2.Body.Bytes(), &resp2)
+	if len(resp2.Devices) == 0 || resp2.Devices[0].Write24hMiB < 7.9 {
+		t.Fatalf("expected persisted >=8 MiB after restart, got %+v", resp2.Devices)
+	}
+}
+
+// TestRealModeWritersMultiPeriod 验证真实 /proc/<pid>/io 采样下实时/今日/本月/总累计排行。
+func TestRealModeWritersMultiPeriod(t *testing.T) {
+	sysRoot := t.TempDir()
+	procRoot := t.TempDir()
+	dataDir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(procRoot, "1/comm"), "init\n")
+	writeTestFile(t, filepath.Join(procRoot, "200/comm"), "zfsv3\n")
+	writeTestFile(t, filepath.Join(procRoot, "200/cmdline"), "/usr/bin/zfsv3\x00")
+	writeTestFile(t, filepath.Join(procRoot, "200/cgroup"), "0::/system.slice/nas-service.service\n")
+	writeTestFile(t, filepath.Join(procRoot, "200/io"), "write_bytes: 500000000000\ncancelled_write_bytes: 0\n")
+
+	s, err := New(Config{
+		Listen:       ":0",
+		SysRoot:      sysRoot,
+		ProcRoot:     procRoot,
+		DataDir:      dataDir,
+		ScanInterval: time.Minute,
+		Retain:       30 * 24 * time.Hour,
+		MinGap:       time.Hour,
+		WebFS:        webui.Files,
+		Version:      "test-real",
+		Demo:         false,
+	})
+	if err != nil {
+		t.Fatalf("new real server: %v", err)
+	}
+	defer s.Close()
+
+	// 第 1 次采样：建立 500GB 基线，不污染「今日」
+	s.sampleWritersAndRecord(false)
+	time.Sleep(150 * time.Millisecond)
+
+	// 第 2 次采样：+10MB 真实增量
+	writeTestFile(t, filepath.Join(procRoot, "200/io"), "write_bytes: 500010000000\ncancelled_write_bytes: 0\n")
+	s.sampleWritersAndRecord(true)
+
+	for _, period := range []string{"live", "day", "month", "total"} {
+		rec := httptest.NewRecorder()
+		s.handleWriters(rec, httptest.NewRequest(http.MethodGet, "/api/writers?period="+period, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("writers period=%s status=%d", period, rec.Code)
+		}
+		var snap struct {
+			Available bool   `json:"available"`
+			Period    string `json:"period"`
+			Writers   []struct {
+				Name             string  `json:"name"`
+				WriteBytesPerSec float64 `json:"write_bytes_per_sec"`
+				PeriodWriteBytes uint64  `json:"period_write_bytes"`
+				TotalWriteBytes  uint64  `json:"total_write_bytes"`
+			} `json:"writers"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+			t.Fatalf("decode writers period=%s: %v", period, err)
+		}
+		if !snap.Available || len(snap.Writers) == 0 || snap.Writers[0].Name != "zfsv3" {
+			t.Fatalf("unexpected writers period=%s: %+v", period, snap)
+		}
+		switch period {
+		case "live":
+			if snap.Writers[0].WriteBytesPerSec <= 0 {
+				t.Fatalf("expected live bps > 0, got %+v", snap.Writers[0])
+			}
+		case "day", "month":
+			if snap.Writers[0].PeriodWriteBytes != 10_000_000 {
+				t.Fatalf("period=%s expected exact 10MB delta (not 500GB boot total), got %d", period, snap.Writers[0].PeriodWriteBytes)
+			}
+		case "total":
+			if snap.Writers[0].PeriodWriteBytes < 500_010_000_000 {
+				t.Fatalf("period=total expected >= 500.01GB, got %d", snap.Writers[0].PeriodWriteBytes)
+			}
+		}
 	}
 }

@@ -159,7 +159,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		if st.EnableProcessIO {
 			writersSnap = s.iotopSampler.Last()
 			if writersSnap.GeneratedAt.IsZero() || time.Since(writersSnap.GeneratedAt) > 15*time.Second {
-				writersSnap = s.iotopSampler.Sample(s.cfg.ProcRoot)
+				writersSnap = s.sampleWritersAndRecord(true)
 			}
 		}
 	}

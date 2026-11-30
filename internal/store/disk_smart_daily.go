@@ -78,7 +78,7 @@ func (s *DiskSmartStore) load() error {
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil
 	}
-	cutoff := time.Now().AddDate(0, 0, -s.retainDays).Format("2006-01-02")
+	cutoff := time.Now().AddDate(0, 0, -s.retainDays).Local().Format("2006-01-02")
 	for dev, list := range raw {
 		m := make(map[string]*DiskSmartDay, len(list))
 		for _, item := range list {
@@ -134,11 +134,36 @@ func (s *DiskSmartStore) Record(snap DiskSmartDay) error {
 		if prev.TempMaxC > snap.TempMaxC {
 			snap.TempMaxC = prev.TempMaxC
 		}
+		// 若今日所有关键 SMART 指标均无变化，跳过重复重写磁盘以减少对系统盘的写入磨损
+		if prev.TempMaxC == snap.TempMaxC &&
+			prev.PowerOnHours == snap.PowerOnHours &&
+			prev.TotalWrittenBytes == snap.TotalWrittenBytes &&
+			prev.ReallocatedSectorCt == snap.ReallocatedSectorCt &&
+			prev.PendingSectorCt == snap.PendingSectorCt &&
+			prev.UncorrectableSectorCt == snap.UncorrectableSectorCt &&
+			prev.UDMACRCErrorCt == snap.UDMACRCErrorCt &&
+			prev.StartStopCount == snap.StartStopCount &&
+			prev.PowerCycleCount == snap.PowerCycleCount &&
+			prev.LoadCycleCount == snap.LoadCycleCount &&
+			intPtrEqual(prev.UsedPercent, snap.UsedPercent) &&
+			intPtrEqual(prev.AvailableSpare, snap.AvailableSpare) {
+			return nil
+		}
 	}
 	cp := snap
 	byDate[snap.Date] = &cp
 
 	return s.flushLocked()
+}
+
+func intPtrEqual(a, b *int) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
 }
 
 // Delta 计算某块盘当前快照相对于最近 windowDays 天内最早基线的增量变化。
@@ -198,7 +223,7 @@ func (s *DiskSmartStore) Delta(device string, cur DiskSmartDay, windowDays int) 
 }
 
 func (s *DiskSmartStore) flushLocked() error {
-	cutoff := time.Now().AddDate(0, 0, -s.retainDays).Format("2006-01-02")
+	cutoff := time.Now().AddDate(0, 0, -s.retainDays).Local().Format("2006-01-02")
 	out := make(map[string][]DiskSmartDay, len(s.data))
 	for dev, byDate := range s.data {
 		list := make([]DiskSmartDay, 0, len(byDate))

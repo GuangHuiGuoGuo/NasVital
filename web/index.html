@@ -324,10 +324,20 @@
       <article class="gpanel span-5 writers-card" id="writersCard">
         <div class="gpanel-head wrap-head">
           <div class="gpanel-title-row">
-            <span class="gpanel-title">当前写入排行（进程 / 容器）</span>
+            <span class="gpanel-title">写入排行（进程 / 容器）</span>
             <span class="gpanel-sub-badge" id="writersBadge">Top 10</span>
           </div>
-          <span class="mini muted" id="writersSubHint">实时落盘追踪</span>
+          <div class="head-tools">
+            <div class="seg-group" role="group" aria-label="写入排行统计周期">
+              <button class="seg-btn" type="button" data-writers-period="live" aria-pressed="true">实时</button>
+              <button class="seg-btn" type="button" data-writers-period="day" aria-pressed="false">今日</button>
+              <button class="seg-btn" type="button" data-writers-period="month" aria-pressed="false">本月</button>
+              <button class="seg-btn" type="button" data-writers-period="total" aria-pressed="false">总累计</button>
+            </div>
+          </div>
+        </div>
+        <div class="writers-sub-bar">
+          <span class="mini muted" id="writersSubHint">实时落盘追踪 · 含 Top 3 活跃写入文件</span>
         </div>
         <div id="writersListHost" class="writers-list">
           <div class="empty-inline">正在采样宿主机写入进程…</div>

@@ -242,6 +242,8 @@
     dailyIoDays: 30,
     dailyIoDevice: "",
     writers: null,
+    writersPeriod: "live",
+    writersReqSeq: 0,
     system: null,
     currentDevice: null,
     wearDays: 90,
@@ -1158,7 +1160,14 @@
       const parts24 = fmtMiBParts(disk.write_mib_24h);
       els.statWrite24Val.textContent = parts24.num;
       els.statWrite24Unit.textContent = parts24.unit;
-      els.statWriteRateHint.textContent = "速度 " + fmtBytesPerSec(disk.write_bytes_per_sec);
+      const winSec = Number(disk.sample_window_seconds) || 0;
+      let winTag = "";
+      if (winSec > 0 && winSec < 23 * 3600) {
+        if (winSec < 60) winTag = " · 已录 " + Math.max(1, Math.round(winSec)) + "秒";
+        else if (winSec < 3600) winTag = " · 已录 " + Math.round(winSec / 60) + "分";
+        else winTag = " · 已录 " + (winSec / 3600).toFixed(1) + "h";
+      }
+      els.statWriteRateHint.textContent = "速度 " + fmtBytesPerSec(disk.write_bytes_per_sec) + winTag;
       els.statWriteSpark.innerHTML = miniAreaSparkSvg((disk.series || []).map((p) => Number(p.bps) || 0), "var(--good)");
 
       const dwpd = disk.dwpd_24h;
@@ -1166,15 +1175,17 @@
       if (dwpd == null) {
         els.statDwpdVal.textContent = "—";
       } else if (dwpd < 1) {
-        els.statDwpdVal.textContent = (dwpd * 100).toFixed(1) + "%";
+        const pct = dwpd * 100;
+        els.statDwpdVal.textContent = (pct > 0 && pct < 0.1 ? pct.toFixed(2) : pct.toFixed(1)) + "%";
       } else {
         els.statDwpdVal.textContent = dwpd.toFixed(2) + "×";
       }
       els.statDwpdVal.className = "stat-big " + dCls;
       els.statIopsHint.textContent = fmtIops(disk.iops);
+      const dwpdBasis = disk.dwpd_extrapolated ? "（折算日均）" : "";
       els.statDwpdSub.textContent = dwpd == null
         ? "容量未知"
-        : (dwpd >= 1 ? "高负荷狂写，建议排查写入排行" : dwpd >= 0.3 ? "写入偏高，建议留意日志目录" : "温和负荷") + " · DWPD " + dwpd.toFixed(3) + "×";
+        : (dwpd >= 1 ? "高负荷狂写，建议排查写入排行" : dwpd >= 0.3 ? "写入偏高，建议留意日志目录" : "温和负荷") + dwpdBasis + " · DWPD " + dwpd.toFixed(3) + "×";
     } else {
       els.statWrite24Val.textContent = "—";
       els.statWrite24Unit.textContent = "";
@@ -1625,7 +1636,9 @@
       els.dailyIoBadge.textContent = trackedDays > 0 ? "累计已录 " + trackedDays + " 天" : "等待落盘";
     }
     if (els.dailyIoAvgPill) {
-      els.dailyIoAvgPill.textContent = avg30 > 0 ? "日均 " + fmtBytesPerDay(avg30) : "日均 —";
+      els.dailyIoAvgPill.textContent = avg30 > 0
+        ? (trackedDays <= 1 ? "折算日均 " : "日均 ") + fmtBytesPerDay(avg30)
+        : "日均 —";
     }
 
     if (!rawDays.length || trackedDays === 0) {
@@ -1667,12 +1680,16 @@
     }
 
     const vals = buckets.map((b) => b.valueGB);
-    const maxVal = Math.max(0.2, ...vals, avgGB * 1.25);
+    const maxBarVal = Math.max(0, ...vals);
+    const hasMultiDay = trackedDays >= 2;
+    const maxVal = hasMultiDay
+      ? Math.max(0.1, maxBarVal, avgGB * 1.25)
+      : Math.max(0.01, maxBarVal * 1.25);
     const yMax = niceMax(maxVal);
 
     const W = 680;
     const H = 196;
-    const padL = 52;
+    const padL = 54;
     const padR = 44;
     const padT = 18;
     const padB = 26;
@@ -1684,11 +1701,15 @@
       const v = yMax * r;
       const y = padT + plotH * (1 - r);
       gridSvg += '<line class="' + (idx === 0 ? "chart-axis-line" : "chart-gridline") + '" x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '"/>';
-      const tickStr = v === 0 ? "0" : (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + " GB";
+      let tickStr = "0";
+      if (v > 0) {
+        if (v < 1) tickStr = Math.round(v * 1000) + " MB";
+        else tickStr = (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + " GB";
+      }
       gridSvg += '<text class="chart-tick" x="' + (padL - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + escapeHtml(tickStr) + "</text>";
     });
 
-    if (avgGB > 0) {
+    if (hasMultiDay && avgGB > 0) {
       const avgY = padT + plotH * (1 - Math.min(1, avgGB / yMax));
       gridSvg += '<line class="chart-ref-line" x1="' + padL + '" y1="' + avgY.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + avgY.toFixed(1) + '" stroke="var(--pri)"/>';
       gridSvg += '<text class="chart-ref-label" x="' + (W - padR + 5) + '" y="' + (avgY + 3.5).toFixed(1) + '" text-anchor="start" fill="var(--pri)">均值</text>';
@@ -1808,17 +1829,24 @@
   function renderWriters(snap) {
     const host = els.writersListHost;
     if (!host) return;
+    const period = (snap && snap.period) || state.writersPeriod || "live";
     if (!snap || !snap.available) {
       if (els.writersBadge) els.writersBadge.textContent = "需特权";
       if (els.writersSubHint) els.writersSubHint.textContent = "只读降级";
-      host.innerHTML = '<div class="empty-inline">' + escapeHtml((snap && snap.note) || "开启 privileged: true 与 pid: host 后可实时追踪宿主机写入进程与活跃文件") + "</div>";
+      host.innerHTML = '<div class="empty-inline">' + escapeHtml((snap && snap.note) || "开启 privileged: true 与 pid: host 后可追踪宿主机写入进程与活跃文件") + "</div>";
       return;
     }
     const list = snap.writers || [];
     if (els.writersBadge) els.writersBadge.textContent = "Top " + list.length;
-    if (els.writersSubHint) els.writersSubHint.textContent = "含 Top 3 活跃写入文件";
+    if (els.writersSubHint) {
+      if (period === "live") {
+        els.writersSubHint.textContent = "实时写入速率 · 含 Top 3 活跃写入文件";
+      } else {
+        els.writersSubHint.textContent = (snap.period_label || "周期累计排行") + " · 按写入总量降序";
+      }
+    }
     if (!list.length) {
-      host.innerHTML = '<div class="empty-inline">' + escapeHtml(snap.note || "当前所有进程均处于低写入空闲状态") + "</div>";
+      host.innerHTML = '<div class="empty-inline">' + escapeHtml(snap.note || "当前周期暂无进程写入记录，持续运行后自动汇总") + "</div>";
       return;
     }
 
@@ -1826,7 +1854,29 @@
       const catCls = w.category === "docker" ? "docker" : w.category === "system" ? "system" : "";
       const catLabel = w.container || (w.category === "docker" ? "容器" : w.category === "system" ? "系统服务" : "进程");
       const totParts = fmtBytesParts(w.total_write_bytes);
-      const isHot = (Number(w.write_bytes_per_sec) || 0) >= 50 * 1024;
+      const liveBps = Number(w.write_bytes_per_sec) || 0;
+      const isHot = period === "live"
+        ? liveBps >= 50 * 1024
+        : (idx === 0 && (Number(w.period_write_bytes) || 0) >= 1e9);
+
+      let mainVal = "";
+      let subVal = "";
+      if (period === "live") {
+        mainVal = fmtBytesPerSec(liveBps);
+        subVal = "累计 " + totParts.num + " " + totParts.unit;
+      } else {
+        const pBytes = Number(w.period_write_bytes) || Number(w.total_write_bytes) || 0;
+        const pParts = fmtBytesParts(pBytes);
+        mainVal = pParts.num + " " + pParts.unit;
+        if (liveBps >= 1) {
+          subVal = "实时 " + fmtBytesPerSec(liveBps);
+        } else if (period !== "total" && (Number(w.total_write_bytes) || 0) > pBytes) {
+          subVal = "总计 " + totParts.num + " " + totParts.unit;
+        } else {
+          subVal = "当前空闲";
+        }
+      }
+
       const filesHtml = (w.active_files && w.active_files.length)
         ? '<div class="writer-files">' + w.active_files.slice(0, 3).map((fp) => '<span class="writer-file-path" title="' + escapeHtml(fp) + '">↳ ' + escapeHtml(fp) + "</span>").join("") + "</div>"
         : "";
@@ -1839,8 +1889,8 @@
               '<span class="writer-cat ' + catCls + '">' + escapeHtml(catLabel) + "</span>" +
             "</div>" +
             '<div class="writer-rate-wrap">' +
-              '<span class="writer-rate ' + (isHot ? "hot" : "") + '">' + escapeHtml(fmtBytesPerSec(w.write_bytes_per_sec || 0)) + "</span>" +
-              '<span class="writer-total">累计 ' + escapeHtml(totParts.num + " " + totParts.unit) + "</span>" +
+              '<span class="writer-rate ' + (isHot ? "hot" : "") + '">' + escapeHtml(mainVal) + "</span>" +
+              '<span class="writer-total">' + escapeHtml(subVal) + "</span>" +
             "</div>" +
           "</div>" +
           filesHtml +
@@ -2596,9 +2646,12 @@
 
   function loadWriters() {
     state.lastFetch.writers = Date.now();
-    return fetch("/api/writers", { cache: "no-store" })
+    const seq = ++state.writersReqSeq;
+    const period = state.writersPeriod || "live";
+    return fetch("/api/writers?period=" + encodeURIComponent(period), { cache: "no-store" })
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then((data) => {
+        if (seq !== state.writersReqSeq) return;
         state.writers = data;
         renderWriters(data);
       })
@@ -3163,6 +3216,16 @@
       loadDailyIOOnly();
     });
   }
+
+  document.querySelectorAll("[data-writers-period]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.writersPeriod = btn.getAttribute("data-writers-period") || "live";
+      document.querySelectorAll("[data-writers-period]").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      loadWriters();
+    });
+  });
 
   document.querySelectorAll("[data-wear-days]").forEach((btn) => {
     btn.addEventListener("click", () => {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -42,11 +43,12 @@ type Config struct {
 
 // Server 持有运行时状态：最近一次扫描结果的缓存，以及历史存储。
 type Server struct {
-	cfg        Config
-	hist       *store.History
-	dailyIO    *store.DailyIOStore
-	smartDaily *store.DiskSmartStore
-	settings   *store.SettingsStore
+	cfg          Config
+	hist         *store.History
+	dailyIO      *store.DailyIOStore
+	smartDaily   *store.DiskSmartStore
+	writersDaily *store.WritersDailyStore
+	settings     *store.SettingsStore
 	mu         sync.RWMutex
 	last       []emmc.Device
 	lastErr    string
@@ -115,11 +117,17 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	writersDaily, err := store.OpenWritersDaily(cfg.DataDir, retainDays)
+	if err != nil {
+		return nil, err
+	}
+	writersDaily.SetFlushInterval(time.Duration(st.FlushIntervalMin) * time.Minute)
 	s := &Server{
 		cfg:          cfg,
 		hist:         h,
 		dailyIO:      dailyIO,
 		smartDaily:   smartDaily,
+		writersDaily: writersDaily,
 		settings:     settingsStore,
 		ioLastRaw:    make(map[string]diskstats.RawStat),
 		ioSeries:     make(map[string][]ioPoint),
@@ -132,6 +140,7 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Demo {
 		s.seedDemoHistory()
 		s.seedDemoDailyIO()
+		writersDaily.SeedDemo(time.Now())
 	} else {
 		s.sampleSystem(true)
 	}
@@ -154,6 +163,10 @@ func (s *Server) applyStorageSettings(st store.Settings, pruneNow bool) {
 	}
 	if s.smartDaily != nil {
 		s.smartDaily.SetRetainDays(days)
+	}
+	if s.writersDaily != nil {
+		s.writersDaily.SetRetainDays(days)
+		s.writersDaily.SetFlushInterval(time.Duration(st.FlushIntervalMin) * time.Minute)
 	}
 	if !st.EnableProcessIO && s.iotopSampler != nil {
 		s.iotopSampler.Reset()
@@ -179,6 +192,11 @@ func (s *Server) pruneAll() {
 			log.Printf("清理物理盘 SMART 历史失败：%v", err)
 		}
 	}
+	if s.writersDaily != nil {
+		if err := s.writersDaily.Prune(); err != nil {
+			log.Printf("清理进程写入排行历史失败：%v", err)
+		}
+	}
 }
 
 // Close 优雅停止后台循环并立即把未落盘的当日写入计数刷盘保存，防止容器停止丢数。
@@ -188,6 +206,9 @@ func (s *Server) Close() {
 	})
 	if s.dailyIO != nil {
 		_ = s.dailyIO.Flush()
+	}
+	if s.writersDaily != nil {
+		_ = s.writersDaily.Flush()
 	}
 }
 
@@ -692,17 +713,42 @@ func (s *Server) sampleSystem(withSMART bool) {
 	}
 }
 
+func (s *Server) sampleWritersAndRecord(inspectFiles bool) iotop.Snapshot {
+	snap, deltas := s.iotopSampler.SampleWithDeltas(s.cfg.ProcRoot, inspectFiles)
+	if s.writersDaily != nil && len(deltas) > 0 {
+		storeDeltas := make([]store.WriterDelta, 0, len(deltas))
+		for _, d := range deltas {
+			storeDeltas = append(storeDeltas, store.WriterDelta{
+				Key:        d.Key,
+				Name:       d.Name,
+				Container:  d.Container,
+				Category:   d.Category,
+				Command:    d.Command,
+				DeltaBytes: d.DeltaBytes,
+				BootTotal:  d.BootTotal,
+			})
+		}
+		s.writersDaily.RecordDeltas(snap.GeneratedAt, storeDeltas)
+	}
+	return snap
+}
+
 func (s *Server) writersLoop() {
 	if s.cfg.Demo {
 		return
 	}
+	// 启动时先建立一次基线（不扫 fd），避免首分钟丢失进程写入增量
+	if s.settings == nil || s.settings.Get().EnableProcessIO {
+		s.sampleWritersAndRecord(false)
+	}
 	t := time.NewTicker(3 * time.Second)
 	defer t.Stop()
+	var lastIdleTick time.Time
 	for {
 		select {
 		case <-s.stopCh:
 			return
-		case <-t.C:
+		case now := <-t.C:
 			st := store.DefaultSettings()
 			if s.settings != nil {
 				st = s.settings.Get()
@@ -711,15 +757,21 @@ func (s *Server) writersLoop() {
 				s.iotopSampler.Reset()
 				continue
 			}
-			// 无人查看页面超 30 秒时自动暂停遍历 /proc/<pid>/io，并释放旧 PID 缓存
+			// 无人查看页面超 30 秒时自动降频为每 60 秒低耗采样（且跳过 /proc/<pid>/fd 扫描），
+			// 既极省 CPU，又能 24 小时持续累计「今日 / 本月 / 总累计」进程写入排行不丢数。
 			if st.IdlePowerSave {
 				lastW := s.lastWritersHit.Load()
-				if lastW == 0 || time.Now().Unix()-lastW > 30 {
-					s.iotopSampler.Reset()
+				if lastW == 0 || now.Unix()-lastW > 30 {
+					if !lastIdleTick.IsZero() && now.Sub(lastIdleTick) < 60*time.Second {
+						continue
+					}
+					lastIdleTick = now
+					s.sampleWritersAndRecord(false)
 					continue
 				}
 			}
-			s.iotopSampler.Sample(s.cfg.ProcRoot)
+			lastIdleTick = now
+			s.sampleWritersAndRecord(true)
 		}
 	}
 }
@@ -727,23 +779,105 @@ func (s *Server) writersLoop() {
 func (s *Server) handleWriters(w http.ResponseWriter, r *http.Request) {
 	s.markWebActivity()
 	s.lastWritersHit.Store(time.Now().Unix())
+	period := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("period")))
+	switch period {
+	case "day", "month", "total":
+	default:
+		period = "live"
+	}
+
 	if s.settings != nil && !s.settings.Get().EnableProcessIO {
 		writeJSON(w, http.StatusOK, iotop.Snapshot{
 			GeneratedAt: time.Now(),
 			Available:   false,
+			Period:      period,
 			Note:        "已在「设置」中关闭进程写入排行追踪以节省 CPU，如需排查写入元凶请重新开启",
 		})
 		return
 	}
+
+	var liveSnap iotop.Snapshot
 	if s.cfg.Demo {
-		writeJSON(w, http.StatusOK, iotop.DemoSnapshot())
+		liveSnap = iotop.DemoSnapshot()
+	} else {
+		liveSnap = s.iotopSampler.Last()
+		if liveSnap.GeneratedAt.IsZero() || time.Since(liveSnap.GeneratedAt) > 10*time.Second {
+			liveSnap = s.sampleWritersAndRecord(true)
+		}
+	}
+
+	if period == "live" {
+		liveSnap.Period = "live"
+		liveSnap.PeriodLabel = "实时写入速率"
+		writeJSON(w, http.StatusOK, liveSnap)
 		return
 	}
-	snap := s.iotopSampler.Last()
-	if snap.GeneratedAt.IsZero() || time.Since(snap.GeneratedAt) > 10*time.Second {
-		snap = s.iotopSampler.Sample(s.cfg.ProcRoot)
+
+	// 今日 / 本月 / 总累计排行：从 writersDaily 读取持久化榜单，并叠加当前运行中进程的实时速率与活跃文件
+	liveByKey := make(map[string]iotop.WriterProc, len(liveSnap.Writers))
+	liveBootTotals := make(map[string]store.WriterDayRecord, len(liveSnap.Writers))
+	for _, wp := range liveSnap.Writers {
+		k := wp.Name + "|" + wp.Container
+		if prev, ok := liveByKey[k]; ok {
+			prev.WriteBytesPerSec += wp.WriteBytesPerSec
+			prev.TotalWriteBytes += wp.TotalWriteBytes
+			if len(prev.ActiveFiles) == 0 && len(wp.ActiveFiles) > 0 {
+				prev.ActiveFiles = wp.ActiveFiles
+			}
+			liveByKey[k] = prev
+		} else {
+			liveByKey[k] = wp
+		}
+		bt := liveBootTotals[k]
+		bt.Key = k
+		bt.Name = wp.Name
+		bt.Container = wp.Container
+		bt.Category = wp.Category
+		bt.Command = wp.Command
+		bt.WrittenBytes += wp.TotalWriteBytes
+		liveBootTotals[k] = bt
 	}
-	writeJSON(w, http.StatusOK, snap)
+
+	var entries []store.WriterRankEntry
+	var periodLabel string
+	var trackedDays int
+	if s.writersDaily != nil {
+		entries, periodLabel, trackedDays = s.writersDaily.Top(period, time.Now(), liveBootTotals, 10)
+	}
+
+	writers := make([]iotop.WriterProc, 0, len(entries))
+	for _, e := range entries {
+		wp := iotop.WriterProc{
+			Name:             e.Name,
+			Command:          e.Command,
+			Container:        e.Container,
+			Category:         e.Category,
+			PeriodWriteBytes: e.PeriodBytes,
+			TotalWriteBytes:  e.AllTimeBytes,
+		}
+		if live, ok := liveByKey[e.Key]; ok {
+			wp.PID = live.PID
+			wp.WriteBytesPerSec = math.Round(live.WriteBytesPerSec*10) / 10
+			wp.ActiveFiles = live.ActiveFiles
+		}
+		writers = append(writers, wp)
+	}
+
+	resp := iotop.Snapshot{
+		GeneratedAt: time.Now(),
+		Available:   liveSnap.Available || len(writers) > 0,
+		Period:      period,
+		PeriodLabel: periodLabel,
+		TrackedDays: trackedDays,
+		Mounts:      liveSnap.Mounts,
+		Writers:     writers,
+	}
+	if !resp.Available {
+		resp.Note = liveSnap.Note
+	} else if len(writers) == 0 {
+		resp.Note = "当前周期刚启动累计，持续运行几分钟后将自动呈现该周期写入排行"
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -1073,6 +1207,8 @@ func diffUint64(cur, prev uint64) uint64 {
 	return cur - prev
 }
 
+var nvmeWholeDiskRe = regexp.MustCompile(`^nvme\d+n\d+$`)
+
 func (s *Server) sampleDiskIO() {
 	raw, err := diskstats.ReadRaw(s.cfg.ProcRoot)
 	if err != nil {
@@ -1096,9 +1232,9 @@ func (s *Server) sampleDiskIO() {
 		dtSec = now.Sub(s.ioLastAt).Seconds()
 	}
 
-	// 同时把物理整盘（nvme* / sd*）也写入 dailyIO 持久化统计，用于硬盘日均写入与 SSD 寿命校准
+	// 同时把物理整盘（nvme*n* / sd*）也写入 dailyIO 持久化统计，用于硬盘日均写入与 SSD 寿命校准
 	for name, cur := range raw {
-		isWholePhys := strings.HasPrefix(name, "nvme") && !strings.Contains(name, "p")
+		isWholePhys := nvmeWholeDiskRe.MatchString(name)
 		if !isWholePhys && strings.HasPrefix(name, "sd") && len(name) >= 3 && len(name) <= 4 {
 			allLower := true
 			for _, r := range name[2:] {
@@ -1149,21 +1285,27 @@ func (s *Server) sampleDiskIO() {
 			}
 		}
 
-		// 24 小时累计窗口按 1 分钟粒度采样（最多 ~1,440 点，比 2 秒采样省 30 倍内存）且原地前移压缩
+		// 24 小时累计窗口：固定锚点 cum[0] 不被覆盖，第 2 次采样即产出实时增量；
+		// 之后按 1 分钟粒度封存历史桶（最多 ~1,442 点，省 30 倍内存）并原地前移裁剪。
 		curBytes := cur.SectorsWritten * 512
 		cum := s.ioCum[name]
 		if len(cum) > 0 && curBytes < cum[len(cum)-1].Bytes {
 			// 宿主机重启导致内核块设备写入计数器归零，重置累计窗口避免减法下溢
 			cum = cum[:0]
 		}
-		if len(cum) == 0 || now.Sub(cum[len(cum)-1].Time) >= time.Minute {
+		switch {
+		case len(cum) == 0:
 			cum = append(cum, cumPoint{Time: now, Bytes: curBytes})
-		} else {
+		case len(cum) == 1:
+			cum = append(cum, cumPoint{Time: now, Bytes: curBytes})
+		case now.Sub(cum[len(cum)-2].Time) >= time.Minute:
+			cum = append(cum, cumPoint{Time: now, Bytes: curBytes})
+		default:
 			cum[len(cum)-1] = cumPoint{Time: now, Bytes: curBytes}
 		}
 		cutoff := now.Add(-24 * time.Hour)
 		drop := 0
-		for drop < len(cum) && cum[drop].Time.Before(cutoff) {
+		for drop < len(cum)-1 && cum[drop].Time.Before(cutoff) {
 			drop++
 		}
 		if drop > 0 {
@@ -1193,6 +1335,7 @@ type diskIODevice struct {
 	Write24hMiB         float64       `json:"write_mib_24h"`
 	SampleWindowSeconds float64       `json:"sample_window_seconds"`
 	DWPD24h             *float64      `json:"dwpd_24h,omitempty"`
+	DWPDExtrapolated    bool          `json:"dwpd_extrapolated,omitempty"`
 	StableDailyBytes    float64       `json:"stable_daily_bytes,omitempty"`
 	AvgDailyBytes7d     float64       `json:"avg_daily_bytes_7d,omitempty"`
 	AvgDailyBytes30d    float64       `json:"avg_daily_bytes_30d,omitempty"`
@@ -1280,25 +1423,22 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			var write24hMiB float64
+			var deltaBytes uint64
 			var winSec float64
 			if cum := s.ioCum[name]; len(cum) >= 2 {
-				delta := diffUint64(cum[len(cum)-1].Bytes, cum[0].Bytes)
-				write24hMiB = float64(delta) / (1024 * 1024)
+				deltaBytes = diffUint64(cum[len(cum)-1].Bytes, cum[0].Bytes)
 				winSec = cum[len(cum)-1].Time.Sub(cum[0].Time).Seconds()
 			}
 
 			dev := diskIODevice{
 				Device: name, Label: labelFor(name, main), Kind: kind, MountPoint: mounts[name],
-				WriteBps: lastBps, IOPS: lastIops, Write24hMiB: write24hMiB, SampleWindowSeconds: winSec, Series: series,
+				WriteBps: lastBps, IOPS: lastIops,
+				Write24hMiB: float64(deltaBytes) / (1024 * 1024), SampleWindowSeconds: winSec, Series: series,
 			}
 			if kind == "disk" {
-				if capVal := capacity[main]; capVal > 0 {
-					dwpd := (write24hMiB * 1024 * 1024) / float64(capVal)
-					dev.DWPD24h = &dwpd
-				}
+				var sum store.DailyIOSummary
 				if s.dailyIO != nil {
-					sum := s.dailyIO.Summary(main, 30, s.hist, capacity[main])
+					sum = s.dailyIO.Summary(main, 30, s.hist, capacity[main])
 					dev.StableDailyBytes = sum.StableDailyBytes
 					dev.AvgDailyBytes7d = sum.AvgDailyBytes7d
 					dev.AvgDailyBytes30d = sum.AvgDailyBytes30d
@@ -1310,6 +1450,29 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request) {
 					dev.BasisLabel = sum.BasisLabel
 					dev.CalibratedTierBytes = sum.CalibratedTierBytes
 					dev.CalibratedNote = sum.CalibratedNote
+					// 容器刚升级重启时，若持久化当日写入量大于刚重开的内存窗口，接续当日累计不回零
+					if sum.TodayWrittenBytes > deltaBytes {
+						deltaBytes = sum.TodayWrittenBytes
+						dev.Write24hMiB = float64(deltaBytes) / (1024 * 1024)
+					}
+					if float64(sum.TodayTrackedSeconds) > winSec {
+						winSec = float64(sum.TodayTrackedSeconds)
+						dev.SampleWindowSeconds = winSec
+					}
+				}
+				if capVal := capacity[main]; capVal > 0 {
+					var dailyForDWPD float64
+					if winSec >= 20*3600 {
+						dailyForDWPD = float64(deltaBytes)
+					} else if sum.StableDailyBytes > 0 {
+						dailyForDWPD = sum.StableDailyBytes
+						dev.DWPDExtrapolated = true
+					} else if winSec >= 2 && deltaBytes > 0 {
+						dailyForDWPD = float64(deltaBytes) * (86400.0 / winSec)
+						dev.DWPDExtrapolated = true
+					}
+					dwpd := dailyForDWPD / float64(capVal)
+					dev.DWPD24h = &dwpd
 				}
 			}
 			devices = append(devices, dev)

@@ -686,12 +686,14 @@
       if (daysArr.length) {
         const vals = daysArr.map((d) => (Number(d.written_bytes) || 0) / 1e9);
         const avgGB = (Number(em.daily.avg_daily_bytes_30d || em.stableDaily) || 0) / 1e9;
-        const maxGB = Math.max(0.5, ...vals, avgGB * 1.4);
+        const multiDay = (em.daily.tracked_days || 0) >= 2;
+        const maxBarGB = Math.max(0, ...vals);
+        const maxGB = multiDay ? Math.max(0.2, maxBarGB, avgGB * 1.4) : Math.max(0.05, maxBarGB * 1.25);
 
         ctx.textAlign = "right";
         ctx.fillStyle = T.faint;
         ctx.font = "600 14px " + FONT_MONO;
-        ctx.fillText("均值 " + avgGB.toFixed(2) + " GB/天 · 峰值 " + Math.max(...vals).toFixed(2) + " GB", chartX + chartW - 18, chartY + 15);
+        ctx.fillText((multiDay ? "均值 " : "折算日均 ") + avgGB.toFixed(2) + " GB/天 · 峰值 " + maxBarGB.toFixed(2) + " GB", chartX + chartW - 18, chartY + 15);
         ctx.textAlign = "left";
 
         const px = chartX + 20;
@@ -700,7 +702,7 @@
         const ph = 82;
 
         // 均值虚线
-        if (avgGB > 0) {
+        if (multiDay && avgGB > 0) {
           const avgY = py + ph * (1 - Math.min(1, avgGB / maxGB));
           ctx.save();
           ctx.beginPath();

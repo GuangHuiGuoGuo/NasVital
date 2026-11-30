@@ -1847,6 +1847,12 @@ dialog.report-dialog::backdrop {
 
 /* 写入排行 Top 10 进程 / 容器 */
 .writers-card { display: flex; flex-direction: column; min-width: 0; }
+.writers-sub-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: -4px;
+}
 .writers-list {
   display: flex;
   flex-direction: column;

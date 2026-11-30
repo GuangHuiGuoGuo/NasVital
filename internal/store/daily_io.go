@@ -122,7 +122,7 @@ func (s *DailyIOStore) load() error {
 		// 容忍损坏文件，不阻塞服务启动
 		return nil
 	}
-	cutoff := time.Now().AddDate(0, 0, -s.retainDays).Format("2006-01-02")
+	cutoff := time.Now().AddDate(0, 0, -s.retainDays).Local().Format("2006-01-02")
 	for dev, list := range raw {
 		if _, ok := s.data[dev]; !ok {
 			s.data[dev] = make(map[string]*DailyIORecord)
@@ -254,7 +254,7 @@ func (s *DailyIOStore) maybeFlushLocked(now time.Time) {
 }
 
 func (s *DailyIOStore) flushLocked(now time.Time) error {
-	cutoff := now.AddDate(0, 0, -s.retainDays).Format("2006-01-02")
+	cutoff := now.AddDate(0, 0, -s.retainDays).Local().Format("2006-01-02")
 	out := make(map[string][]DailyIORecord, len(s.data))
 	for dev, byDate := range s.data {
 		list := make([]DailyIORecord, 0, len(byDate))
@@ -456,11 +456,11 @@ func computeRollingDailyAvg(byDate map[string]DailyIORecord, now time.Time, wind
 		return sum / float64(len(fullDays))
 	}
 
-	// 尚无完整历史日：用累计已观测字节按时间外推日均（至少采样 30 秒才外推，否则直接返回已测字节）
-	if totalSecs >= 30 {
+	// 尚无完整历史日：只要已有至少 2 秒真实采样间隔，即按已测时段折算日均，避免刚启动几秒误显极小值
+	if totalSecs >= 2 {
 		return totalBytes * (86400.0 / float64(totalSecs))
 	}
-	return totalBytes
+	return 0
 }
 
 // calibrateTierBytes 检查设备历史上是否出现过跨至少 2 个完整档位跃迁（1~10 档）且期间每日写入记录覆盖率 >= 70%，

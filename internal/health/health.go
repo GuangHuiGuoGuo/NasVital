@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -493,7 +495,7 @@ func isVirtualOrLoopbackNIC(name string) bool {
 	if name == "lo" {
 		return true
 	}
-	for _, prefix := range []string{"veth", "docker", "br-", "virbr", "tun", "tap"} {
+	for _, prefix := range []string{"veth", "vnet", "macvtap", "docker", "br-", "virbr", "tun", "tap", "tailscale", "wg", "zt", "cni", "flannel", "cali", "dummy"} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}
@@ -613,7 +615,7 @@ func collectThermalAndFans(sysRoot string) ThermalInfo {
 				continue
 			}
 			v, err := strconv.ParseFloat(strings.TrimSpace(string(raw)), 64)
-			if err != nil {
+			if err != nil || v <= 0 || v > 140000 {
 				continue
 			}
 			typeRaw, _ := os.ReadFile(filepath.Join(thermalBase, e.Name(), "type"))
@@ -651,7 +653,7 @@ func collectThermalAndFans(sysRoot string) ThermalInfo {
 						continue
 					}
 					v, err := strconv.ParseFloat(strings.TrimSpace(string(raw)), 64)
-					if err != nil || v <= 0 {
+					if err != nil || v <= 0 || v > 140000 {
 						continue
 					}
 					lblRaw, _ := os.ReadFile(filepath.Join(dir, prefix+"_label"))
@@ -689,6 +691,26 @@ func collectThermalAndFans(sysRoot string) ThermalInfo {
 		}
 	}
 
+	// 若主板存在活跃风扇（RPM > 0），隐藏未接风扇的 0 RPM 空闲主板接口，避免干扰展示
+	hasActiveFan := false
+	for _, f := range fans {
+		if f.RPM > 0 {
+			hasActiveFan = true
+			break
+		}
+	}
+	if hasActiveFan {
+		active := make([]FanSensor, 0, len(fans))
+		for _, f := range fans {
+			if f.RPM > 0 {
+				active = append(active, f)
+			}
+		}
+		fans = active
+	} else if len(fans) > 1 {
+		fans = fans[:1]
+	}
+
 	if len(zones) == 0 && len(fans) == 0 {
 		return ThermalInfo{Available: false, Note: "未发现可读取的温度或风扇传感器"}
 	}
@@ -705,15 +727,11 @@ type diskDesc struct {
 	capacityBytes int64
 }
 
+var nvmeWholeRe = regexp.MustCompile(`^nvme\d+n\d+$`)
+
 func isPhysicalDiskName(name string) bool {
 	if strings.HasPrefix(name, "nvme") {
-		if matched, _ := filepath.Match("nvme[0-9]n[0-9]", name); matched {
-			return true
-		}
-		if matched, _ := filepath.Match("nvme[0-9]n[0-9][0-9]", name); matched {
-			return true
-		}
-		return false
+		return nvmeWholeRe.MatchString(name)
 	}
 	if strings.HasPrefix(name, "sd") && len(name) >= 3 && len(name) <= 4 {
 		for _, r := range name[2:] {
@@ -931,6 +949,20 @@ func ParseSmartJSONWithOptions(base DiskSMART, rawJSON []byte, opts ProbeOptions
 		}
 	}
 
+	// 若未拿到任何 SMART 健康结论、NVMe 日志或 ATA 属性表（常见于不支持 SAT 透传的 USB 硬盘盒），
+	// 必须降级为不可用，避免误报绿色的“SMART 健康状态良好”。
+	if payload.SmartStatus == nil && payload.NVMeLog == nil && len(payload.AtaSmartAttributes.Table) == 0 {
+		base.Available = false
+		base.HealthLevel = "unknown"
+		base.HealthHeadline = "仅基础信息（设备不支持 SMART 透传）"
+		if len(payload.Smartctl.Messages) > 0 {
+			base.Note = payload.Smartctl.Messages[0].String
+		} else {
+			base.Note = "smartctl 未返回 SMART 健康属性，可能为 USB 桥接芯片不支持或虚拟磁盘"
+		}
+		return base, nil
+	}
+
 	d := base
 	d.Available = true
 	if payload.ModelName != "" {
@@ -1004,9 +1036,30 @@ func ParseSmartJSONWithOptions(base DiskSMART, rawJSON []byte, opts ProbeOptions
 				}
 				wearRemain = &rem
 			}
-		case attr.Name == "Total_LBAs_Written" || attr.ID == 241:
+		case attr.Name == "Power_On_Hours" || attr.ID == 9:
+			if d.PowerOnHours == 0 && attr.Raw.Value > 0 && attr.Raw.Value < 1_000_000 {
+				d.PowerOnHours = attr.Raw.Value
+			}
+		case attr.Name == "Temperature_Celsius" || attr.Name == "Airflow_Temperature_Cel" || attr.ID == 194 || attr.ID == 190:
+			if d.TempC <= 0 {
+				t := attr.Raw.Value & 0xFF
+				if t >= 1 && t <= 120 {
+					d.TempC = float64(t)
+				}
+			}
+		case attr.Name == "Total_LBAs_Written" || attr.ID == 241 || strings.Contains(strings.ToLower(attr.Name), "host_writes") || strings.Contains(strings.ToLower(attr.Name), "total_writes"):
 			if attr.Raw.Value > 0 && d.TotalWrittenBytes == 0 {
-				d.TotalWrittenBytes = attr.Raw.Value * 512
+				lowName := strings.ToLower(attr.Name)
+				switch {
+				case strings.Contains(lowName, "32mib"):
+					d.TotalWrittenBytes = attr.Raw.Value * 32 * 1024 * 1024
+				case strings.Contains(lowName, "gib"):
+					d.TotalWrittenBytes = attr.Raw.Value * 1024 * 1024 * 1024
+				case strings.Contains(lowName, "mib"):
+					d.TotalWrittenBytes = attr.Raw.Value * 1024 * 1024
+				default:
+					d.TotalWrittenBytes = attr.Raw.Value * 512
+				}
 			}
 		}
 	}
@@ -1288,11 +1341,8 @@ func (s *Sampler) attachDiskIO(procRoot string, now time.Time, base []DiskSMART)
 }
 
 func roundTo(v float64, decimals int) float64 {
-	p := 1.0
-	for i := 0; i < decimals; i++ {
-		p *= 10
-	}
-	return float64(int64(v*p+0.5)) / p
+	p := math.Pow10(decimals)
+	return math.Round(v*p) / p
 }
 
 func boolPtr(b bool) *bool { return &b }
