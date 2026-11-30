@@ -848,6 +848,11 @@
     return state.devices.find((d) => d.name === state.currentDevice) || state.devices[0];
   }
 
+  function bridgeSmartUsedPercent(health) {
+    const used = health?.used_percent;
+    return health?.source === "nvme_smart_bridge" && Number.isFinite(used) && used >= 0 ? used : null;
+  }
+
   function renderDevicePills() {
     const devices = state.devices || [];
     if (els.fleetSummaryPill) {
@@ -872,11 +877,15 @@
       const lvl = safeLevel(d.health && d.health.level);
       const worstTyp = Math.max(d.life_time_typ_a || 0, d.life_time_typ_b || 0);
       const remain = worstTyp >= 11 ? "0%" : (d.health && d.health.used_percent >= 0 ? Math.max(0, 100 - d.health.used_percent) + "%" : "—");
+      const bridgeUsed = bridgeSmartUsedPercent(d.health);
+      const wearText = d.bridge
+        ? (bridgeUsed == null ? "桥接 SMART 未取得" : "桥接已用" + bridgeUsed + "%")
+        : "余" + remain;
       return (
         '<button class="dev-pill" type="button" data-pick-dev="' + escapeHtml(d.name) + '" aria-pressed="' + active + '">' +
           '<span class="dev-pill-dot ' + lvl + '" aria-hidden="true"></span>' +
           "<span>" + escapeHtml(d.name) + "</span>" +
-          '<span class="mini muted">' + escapeHtml(EOL_SHORT[lvl] + " · 余" + remain) + "</span>" +
+          '<span class="mini muted">' + escapeHtml(EOL_SHORT[lvl] + " · " + wearText) + "</span>" +
         "</button>"
       );
     }).join("");
@@ -1039,12 +1048,12 @@
     };
   }
 
-  function lifespanRingSvg(pct, lvl) {
+  function lifespanRingSvg(pct, lvl, showRemainingLabel = true) {
     const radius = 38;
     const circ = 2 * Math.PI * radius;
     const validPct = pct != null ? Math.min(100, Math.max(0, pct)) : 0;
     const offset = circ * (1 - validPct / 100);
-    const labelPct = pct != null ? pct + "%" : "--";
+    const labelPct = pct != null ? pct + "%" : (showRemainingLabel ? "--" : "—");
     return (
       '<svg class="lifespan-ring-svg" viewBox="0 0 96 96" aria-hidden="true">' +
         '<circle class="lifespan-ring-bg" cx="48" cy="48" r="' + radius + '"></circle>' +
@@ -1052,7 +1061,7 @@
       "</svg>" +
       '<div class="lifespan-ring-center">' +
         '<strong class="lifespan-ring-pct">' + escapeHtml(labelPct) + "</strong>" +
-        '<span class="lifespan-ring-sub">剩余健康</span>' +
+        (showRemainingLabel ? '<span class="lifespan-ring-sub">剩余健康</span>' : "") +
       "</div>"
     );
   }
@@ -1067,11 +1076,11 @@
       const worstTyp = Math.max(dev.life_time_typ_a || 0, dev.life_time_typ_b || 0);
       const calc = calcRemainingLifespan(dev, disk, state.enduranceFactor);
       if (dev.bridge) {
-        const h = dev.health || {};
-        const hasSmart = h.source === "nvme_smart_bridge" && h.used_percent >= 0;
+        const bridgeUsed = bridgeSmartUsedPercent(dev.health);
+        const hasSmart = bridgeUsed != null;
         Object.assign(calc, {
           remainPct: null, remainBytes: null, totalRatedBytes: 0,
-          timeText: hasSmart ? "桥接层 SMART 已用 " + h.used_percent + "%" : "JEDEC 寄存器未取得",
+          timeText: hasSmart ? "桥接层 SMART 已用 " + bridgeUsed + "%" : "JEDEC 寄存器未取得",
           level: hasSmart ? lvl : "unknown",
           basisLabel: "BAYHUB NVMe 桥接 eMMC",
           adjText: hasSmart ? "JEDEC Type A/B 暂未取得" : "系统盘写入监控可用", adjLevel: "unknown",
@@ -1083,7 +1092,7 @@
         els.lifespanDevTag.textContent = dev.name + (dev.model ? " · " + dev.model : "");
       }
       if (els.lifespanRingHost) {
-        els.lifespanRingHost.innerHTML = lifespanRingSvg(calc.remainPct, calc.level);
+        els.lifespanRingHost.innerHTML = lifespanRingSvg(calc.remainPct, calc.level, !dev.bridge);
       }
       if (els.lifespanBasisKicker) {
         els.lifespanBasisKicker.textContent = calc.basisLabel;
@@ -1125,7 +1134,7 @@
         }
       }
 
-      els.statEolPanel.className = "gpanel stat-panel status-solid " + lvl;
+      els.statEolPanel.className = "gpanel stat-panel status-solid " + (dev.bridge ? "unknown" : lvl);
       els.statEolVal.textContent = dev.bridge ? "未取得" : (EOL_SHORT[lvl] || "无数据");
       els.statEolRaw.textContent = dev.raw_pre_eol_info ? "EOL " + dev.raw_pre_eol_info : "—";
       if (worstTyp >= 11 && dev.pre_eol_info === 1) {
@@ -1976,7 +1985,7 @@
     const sizeGB = dev.size_bytes ? (dev.size_bytes / 1e9).toFixed(0) + " GB" : "—";
     const rawLife = dev.raw_life_time || "—";
     const rawPre = dev.raw_pre_eol_info || "—";
-    const preLabel = dev.pre_eol_info >= 0 ? (PRE_EOL_LABEL[dev.pre_eol_info] || ("值 " + rawPre)) : "不支持";
+    const preLabel = dev.pre_eol_info >= 0 ? (PRE_EOL_LABEL[dev.pre_eol_info] || ("值 " + rawPre)) : (dev.bridge ? "未取得" : "不支持");
     const copyPayload =
       "设备=" + dev.name + (dev.model ? " 型号=" + dev.model : "") +
       " life_time=" + rawLife + " (A=" + dev.life_time_typ_a + ", B=" + dev.life_time_typ_b + ")" +
@@ -2258,12 +2267,20 @@
 
       let wearBlock = "";
       if (d.available && d.used_percent != null) {
+        const isBridgeWear = d.wear_source?.startsWith("桥接层");
         const rem = Math.max(0, 100 - d.used_percent);
         const wLvl = d.used_percent >= 95 ? "crit" : d.used_percent >= 80 ? "warn" : "ok";
+        const wearLabel = isBridgeWear ? "桥接固件报告的磨损" : "SSD 剩余寿命";
+        const spareText = d.available_spare != null ? "（备用块 " + d.available_spare + "%）" : "";
+        const usedText = "已用 " + d.used_percent + "%";
+        const wearText = isBridgeWear ? usedText : "余 " + rem + "% · " + usedText;
+        const wearBar = isBridgeWear
+          ? ""
+          : '<span class="bar-track"><span class="bar-fill ' + wLvl + '" style="width:' + rem + '%"></span></span>';
         wearBlock =
           '<div class="disk-wear-block">' +
-            '<div class="disk-wear-head"><span>' + (d.wear_source && d.wear_source.startsWith("桥接层") ? "桥接固件报告的剩余寿命" : "SSD 剩余寿命") + (d.available_spare != null ? "（备用块 " + d.available_spare + "%）" : "") + "</span><b>余 " + rem + "% · 已用 " + d.used_percent + "%</b></div>" +
-            '<span class="bar-track"><span class="bar-fill ' + wLvl + '" style="width:' + rem + '%"></span></span>' +
+            '<div class="disk-wear-head"><span>' + wearLabel + spareText + "</span><b>" + wearText + "</b></div>" +
+            wearBar +
           "</div>";
       }
 
