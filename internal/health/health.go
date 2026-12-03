@@ -105,6 +105,7 @@ type DiskSMART struct {
 	CRCDelta7d            int64    `json:"crc_delta_7d,omitempty"`
 	LoadCycleDelta7d      int64    `json:"load_cycle_delta_7d,omitempty"`
 	BaselineDays          int      `json:"baseline_days,omitempty"`
+	WearSource            string   `json:"wear_source,omitempty"`
 	UsedPercent           *int     `json:"used_percent,omitempty"`
 	AvailableSpare        *int     `json:"available_spare,omitempty"`
 	MediaErrors           int64    `json:"media_errors,omitempty"`
@@ -919,7 +920,7 @@ func ParseSmartJSONWithOptions(base DiskSMART, rawJSON []byte, opts ProbeOptions
 			CriticalWarning   int64   `json:"critical_warning"`
 			Temperature       float64 `json:"temperature"`
 			AvailableSpare    int     `json:"available_spare"`
-			PercentageUsed    int     `json:"percentage_used"`
+			PercentageUsed    *int    `json:"percentage_used"`
 			DataUnitsWritten  int64   `json:"data_units_written"`
 			PowerOnHours      int64   `json:"power_on_hours"`
 			MediaErrors       int64   `json:"media_errors"`
@@ -991,9 +992,14 @@ func ParseSmartJSONWithOptions(base DiskSMART, rawJSON []byte, opts ProbeOptions
 
 	if nl := payload.NVMeLog; nl != nil {
 		d.Kind = "NVMe SSD"
-		used := nl.PercentageUsed
 		spare := nl.AvailableSpare
-		d.UsedPercent = &used
+		d.UsedPercent = nl.PercentageUsed
+		if nl.PercentageUsed != nil {
+			d.WearSource = "NVMe SMART percentage_used"
+			if strings.HasPrefix(strings.ToUpper(d.Model), "BAYHUB ") {
+				d.WearSource = "桥接层 NVMe SMART percentage_used"
+			}
+		}
 		d.AvailableSpare = &spare
 		d.MediaErrors = nl.MediaErrors
 		d.CriticalWarning = nl.CriticalWarning
@@ -1097,6 +1103,11 @@ func computeDiskLifespan(d *DiskSMART) {
 	if d.Kind == "NVMe SSD" || d.Kind == "SATA SSD" {
 		if d.UsedPercent == nil {
 			d.LifespanSummary = "未上报剩余寿命百分比，请关注温度与读写状态"
+			d.LifespanConfidence = "low"
+			return
+		}
+		if strings.HasPrefix(strings.ToUpper(d.Model), "BAYHUB ") {
+			d.LifespanSummary = "寿命百分比由桥接固件上报；需核实与 eMMC 磨损档位的映射"
 			d.LifespanConfidence = "low"
 			return
 		}

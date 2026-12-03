@@ -85,7 +85,7 @@
     }
 
     const worstTyp = Math.max(primary.life_time_typ_a || 0, primary.life_time_typ_b || 0);
-    const remainPct = worstTyp >= 11 ? 0 : (primary.used_percent >= 0 ? Math.max(0, 100 - primary.used_percent) : null);
+    const remainPct = primary.bridge ? null : worstTyp >= 11 ? 0 : (primary.used_percent >= 0 ? Math.max(0, 100 - primary.used_percent) : null);
     const factor = report.endurance_factor || 1000;
     const daily = report.daily_io || {};
     const stableDaily = Number(daily.stable_daily_bytes) || 0;
@@ -101,7 +101,7 @@
       }
     }
 
-    let estText = "样本积累中";
+    let estText = primary.bridge ? "桥接 eMMC，JEDEC 寄存器未取得" : "样本积累中";
     if (worstTyp >= 11 || remainPct === 0) {
       estText = "0 天（超限）";
     } else if (remainBytes != null && stableDaily > 512) {
@@ -139,6 +139,10 @@
       lines.push("## 一、eMMC 系统盘健康总览");
       lines.push("");
       (report.emmc || []).forEach((d) => {
+        if (d.bridge) {
+          lines.push("- **" + d.name + "**：" + (d.used_percent >= 0 ? "桥接层 NVMe SMART 已用 " + d.used_percent + "%" : "桥接层 SMART 暂未取得") + " · JEDEC Type A/B 和 PRE_EOL_INFO 暂未取得");
+          return;
+        }
         const worst = Math.max(d.life_time_typ_a || 0, d.life_time_typ_b || 0);
         const rem = worst >= 11 ? "0%" : (d.used_percent >= 0 ? Math.max(0, 100 - d.used_percent) + "%" : "未知");
         lines.push("- **" + d.name + "**" + (d.model ? "（" + d.model + "）" : "") + "：" + (LEVEL_TEXT[d.level] || d.level) + " · 剩余健康 " + rem + " · 高速缓存(A) 第 " + d.life_time_typ_a + " 档 / 主存(B) 第 " + d.life_time_typ_b + " 档 · 预寿命状态 " + d.pre_eol_info);
@@ -177,7 +181,7 @@
       report.top_writers.forEach((w, idx) => {
         lines.push((idx + 1) + ". **" + w.name + "**" + (w.container ? "（" + w.container + "）" : "") + " — 实时 " + fmtBpsHuman(w.write_bytes_per_sec) + " · 累计 " + fmtBytesHuman(w.total_write_bytes));
         if (w.active_files && w.active_files.length) {
-          lines.push("   - 活跃写入文件：`" + w.active_files[0] + "`");
+          lines.push("   - 以可写模式打开的文件：`" + w.active_files[0] + "`");
         }
       });
       lines.push("");

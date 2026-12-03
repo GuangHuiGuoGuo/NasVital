@@ -53,6 +53,7 @@ type SanitizedReport struct {
 }
 
 type ReportEMMC struct {
+	Bridge        bool   `json:"bridge,omitempty"`
 	Name          string `json:"name"`
 	Model         string `json:"model"`
 	SizeBytes     int64  `json:"size_bytes"`
@@ -181,6 +182,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 			Level:        d.Health.Level,
 			Headline:     d.Health.Headline,
 			UsedPercent:  d.Health.UsedPercent,
+			Bridge:       d.Bridge,
 			LifeTimeTypA: d.LifeTimeTypA,
 			LifeTimeTypB: d.LifeTimeTypB,
 			PreEOLInfo:   d.PreEOLInfo,

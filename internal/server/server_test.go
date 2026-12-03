@@ -1,6 +1,8 @@
 package server
 
 import (
+	"emmcguard/internal/emmc"
+	"emmcguard/internal/health"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -496,5 +498,79 @@ func TestRealModeWritersMultiPeriod(t *testing.T) {
 				t.Fatalf("period=total expected >= 500.01GB, got %d", snap.Writers[0].PeriodWriteBytes)
 			}
 		}
+	}
+}
+
+func TestBayHubSystemDiskAndPartitionIO(t *testing.T) {
+	sysRoot, procRoot := t.TempDir(), t.TempDir()
+	writeTestFile(t, filepath.Join(sysRoot, "block/nvme1n1/device/model"), "BAYHUB Samsung-BJTD4R-0x0003-32GB\n")
+	writeTestFile(t, filepath.Join(sysRoot, "block/nvme1n1/size"), "61071360\n")
+	// An ordinary NVMe data disk must not become an eMMC system disk.
+	writeTestFile(t, filepath.Join(sysRoot, "block/nvme0n1/device/model"), "ZHITAI TiPlus7100 1TB\n")
+	setStats := func(sectors int) {
+		writeTestFile(t, filepath.Join(procRoot, "diskstats"), fmt.Sprintf("259 0 nvme1n1 0 0 0 0 100 0 %d 0 0 0 0\n259 4 nvme1n1p4 0 0 0 0 50 0 %d 0 0 0 0\n", sectors, sectors/2))
+	}
+	setStats(1000)
+	s, err := New(Config{SysRoot: sysRoot, ProcRoot: procRoot, DataDir: t.TempDir(), ScanInterval: time.Minute, Retain: 24 * time.Hour, MinGap: time.Hour, WebFS: webui.Files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if len(s.last) != 1 || !s.last[0].Bridge || s.last[0].Name != "nvme1n1" {
+		t.Fatalf("bridge recognition: %+v", s.last)
+	}
+	if s.last[0].LifeTimeTypA != -1 || s.last[0].Health.UsedPercent != -1 {
+		t.Fatalf("fabricated JEDEC wear: %+v", s.last[0])
+	}
+	s.sampleDiskIO()
+	s.ioMu.Lock()
+	s.ioLastAt = time.Now().Add(-2 * time.Second)
+	s.ioMu.Unlock()
+	setStats(5096)
+	s.sampleDiskIO()
+	recorder := httptest.NewRecorder()
+	s.handleDiskIO(recorder, httptest.NewRequest(http.MethodGet, "/api/diskio", nil))
+	var response struct {
+		Devices []diskIODevice `json:"devices"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Devices) != 2 {
+		t.Fatalf("missing system disk or partition: %s", recorder.Body.String())
+	}
+	for _, disk := range response.Devices {
+		if disk.WriteBps <= 0 {
+			t.Fatalf("missing live write rate: %+v", disk)
+		}
+	}
+}
+
+func TestBridgeHealthRefreshAndScanReset(t *testing.T) {
+	five := 5
+	s := &Server{last: []emmc.Device{{Name: "nvme1n1", Model: "BAYHUB Samsung", Bridge: true}}}
+	disks := []health.DiskSMART{{Device: "/dev/nvme1n1", Model: "BAYHUB Samsung", Available: true, UsedPercent: &five}}
+	s.refreshBridgeHealth(disks)
+	previous := s.last
+	if previous[0].Health.UsedPercent != 5 {
+		t.Fatal(previous)
+	}
+	rebuilt := []emmc.Device{{Name: "nvme1n1", Model: "BAYHUB Samsung", Bridge: true}}
+	s.mu.Lock()
+	s.applyBridgeLocked(rebuilt)
+	s.mu.Unlock()
+	if rebuilt[0].Health.UsedPercent != 5 {
+		t.Fatal(rebuilt)
+	}
+	// A full failed sample must clear the previous conclusion without mutating HTTP snapshots.
+	s.refreshBridgeHealth(nil)
+	if s.last[0].Health.UsedPercent != -1 || previous[0].Health.UsedPercent != 5 {
+		t.Fatalf("invalid cache reset: %+v %+v", s.last, previous)
+	}
+	// Identical models on another disk cannot inherit the first disk's wear.
+	disks[0].Device = "/dev/nvme2n1"
+	s.refreshBridgeHealth(disks)
+	if s.last[0].Health.UsedPercent != -1 {
+		t.Fatal(s.last)
 	}
 }

@@ -4,8 +4,8 @@
 # 3. Linux 容器默认自带 /sys 与 /proc 视图，程序自动只读采集；pid: host 用于在 bridge 模式下读取宿主机真实网卡吞吐
 services:
   nasvital:
-    # 直接写 666uos/nasvital:latest（不要加 registry-1.docker.io/ 前缀，否则会绕过极空间/飞牛等 NAS 内置的镜像加速源）
-    image: 666uos/nasvital:latest
+    # BAYHUB 桥接 eMMC 测试版，由本仓库 GitHub Actions 构建。
+    image: ghcr.io/guanghuiguoguo/nasvital:bayhub-test
     container_name: NasVital
     # 如需开机自启保持 unless-stopped；若首次部署排障担心异常循环重启，可按极空间建议先设为 "no"
     restart: unless-stopped

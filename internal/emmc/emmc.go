@@ -16,12 +16,13 @@ import (
 
 // Device 是一块被扫描到的 eMMC/MMC 块设备及其健康信息。
 type Device struct {
-	Name string `json:"name"` // 如 mmcblk0
-	Path string `json:"path"` // /sys/block/mmcblk0
+	Bridge bool   `json:"bridge,omitempty"` // eMMC exposed through a BAYHUB NVMe bridge
+	Name   string `json:"name"`             // 如 mmcblk0
+	Path   string `json:"path"`             // /sys/block/mmcblk0
 
-	Model        string `json:"model,omitempty"`
-	Serial       string `json:"serial,omitempty"`
-	OEMID        string `json:"oemid,omitempty"`
+	Model            string `json:"model,omitempty"`
+	Serial           string `json:"serial,omitempty"`
+	OEMID            string `json:"oemid,omitempty"`
 	ManufacturerID   string `json:"manufacturer_id,omitempty"`
 	ManufacturerName string `json:"manufacturer_name,omitempty"`
 	ManufactureDate  string `json:"manufacture_date,omitempty"` // MM/YYYY
@@ -54,6 +55,7 @@ type Health struct {
 }
 
 var mmcblkNameRe = regexp.MustCompile(`^mmcblk\d+$`)
+var nvmeNameRe = regexp.MustCompile(`^nvme\d+n\d+$`)
 
 // 常见 eMMC/NAND 厂商 ID（EXT_CSD MANFID，JEDEC 分配，节选，查不到时原样显示十六进制）。
 var manfidNames = map[string]string{
@@ -91,7 +93,9 @@ func ScanDevices(sysRoot string) ([]Device, error) {
 	var devices []Device
 	for _, e := range entries {
 		name := e.Name()
-		if !mmcblkNameRe.MatchString(name) {
+		model := readTrim(filepath.Join(blockDir, name, "device", "model"))
+		bridge := nvmeNameRe.MatchString(name) && strings.HasPrefix(strings.ToUpper(model), "BAYHUB ")
+		if !mmcblkNameRe.MatchString(name) && !bridge {
 			continue
 		}
 		devPath := filepath.Join(blockDir, name)
@@ -103,6 +107,17 @@ func ScanDevices(sysRoot string) ([]Device, error) {
 		d := Device{Name: name, Path: devPath, LifeTimeTypA: -1, LifeTimeTypB: -1, PreEOLInfo: -1}
 		d.fillAttrs(devPath, devSysPath)
 		d.Health = interpret(&d)
+		if bridge {
+			d.Bridge = true
+			d.Model = model
+			d.Health = Health{
+				Level: "unknown", LevelLabel: "桥接 eMMC · JEDEC 寄存器未取得", UsedPercent: -1,
+				Headline: "已识别 BAYHUB NVMe 桥接 eMMC，可监控系统盘与分区写入。",
+				Advice:   "桥接层 NVMe SMART 信息请查看物理硬盘健康；其寿命百分比由桥接固件上报。",
+				Source:   "nvme_bridge",
+			}
+			d.Warnings = []string{"桥接接口未提供标准 MMC 寿命寄存器，无法读取 JEDEC Type A/B 和 PRE_EOL_INFO。"}
+		}
 		devices = append(devices, d)
 	}
 	return devices, nil
@@ -186,11 +201,14 @@ func parseHexByte(s string) (int, bool) {
 // interpret 把寄存器数值翻译成普通用户能看懂的结论。
 //
 // LIFE_TIME_EST_TYP_A/B 定义（JEDEC）：
-//   0x00            尚无数据
-//   0x01..0x0A      已用寿命 (n-1)*10% ~ n*10%（如 0x01 = 0~10%，0x0A = 90~100%）
-//   0x0B 及以上      已超出厂商预估的最大寿命（社区俗称"寿命耗尽"，并非官方字面定义，但被广泛这样解读）
+//
+//	0x00            尚无数据
+//	0x01..0x0A      已用寿命 (n-1)*10% ~ n*10%（如 0x01 = 0~10%，0x0A = 90~100%）
+//	0x0B 及以上      已超出厂商预估的最大寿命（社区俗称"寿命耗尽"，并非官方字面定义，但被广泛这样解读）
+//
 // PRE_EOL_INFO 定义：
-//   0x00 未定义  0x01 正常(已用0~80%)  0x02 警告(已用80~90%，建议准备更换)  0x03 紧急(已用90~100%，随时可能出问题)
+//
+//	0x00 未定义  0x01 正常(已用0~80%)  0x02 警告(已用80~90%，建议准备更换)  0x03 紧急(已用90~100%，随时可能出问题)
 func interpret(d *Device) Health {
 	h := Health{Level: "unknown", LevelLabel: "无数据", UsedPercent: -1, Source: "none"}
 
